@@ -21,7 +21,8 @@ function isTouchOnlyDevice() {
   return false;
 }
 
-const isTouchDevice = isTouchOnlyDevice();
+const isTouchDevice =
+  isTouchOnlyDevice() || new URLSearchParams(window.location.search).get("touch") === "1";
 
 if (isTouchDevice) {
   document.body.classList.add("touch-mode");
@@ -30,16 +31,20 @@ if (isTouchDevice) {
 bootGame(isTouchDevice);
 
 async function bootGame(touchMode = false) {
-  const [{ SoundEngine }, { HudController }, { GameEngine }] = await Promise.all([
-    import("./audio/SoundEngine.js"),
-    import("./ui/HudController.js"),
-    import("./game/GameEngine.js"),
-  ]);
+  const [{ SoundEngine }, { HudController }, { GameEngine }, { MultiplayerManager, normalizeRoomCode }, { MP_PALETTES }] =
+    await Promise.all([
+      import("./audio/SoundEngine.js"),
+      import("./ui/HudController.js"),
+      import("./game/GameEngine.js"),
+      import("./net/MultiplayerManager.js"),
+      import("./characters/CharacterFactory.js"),
+    ]);
 
   const canvas = document.getElementById("game-canvas");
   const sound = new SoundEngine();
   const ui = new HudController(touchMode);
   const engine = new GameEngine(canvas, sound, ui, touchMode);
+  const net = new MultiplayerManager();
 
   if (touchMode) {
     const sensLabelText = document.getElementById("sens-label-text");
@@ -50,7 +55,8 @@ async function bootGame(touchMode = false) {
 
     const checkMobileOrientation = () => {
       if (!orientOverlay) return;
-      const isPortrait = window.innerHeight > window.innerWidth;
+      const inputFocused = document.activeElement?.tagName === "INPUT";
+      const isPortrait = window.innerHeight > window.innerWidth && !inputFocused;
       if (isPortrait) {
         orientOverlay.classList.remove("hidden");
         if (engine.state === "playing" && !engine.paused) {
@@ -185,6 +191,7 @@ async function bootGame(touchMode = false) {
   }
 
   document.getElementById("btn-nav-play")?.addEventListener("click", () => goToMenuStage("play"));
+  document.getElementById("btn-nav-mp")?.addEventListener("click", () => goToMenuStage("mp"));
   document.getElementById("btn-nav-arsenal")?.addEventListener("click", () => goToMenuStage("arsenal"));
   document.getElementById("btn-nav-settings")?.addEventListener("click", () => goToMenuStage("settings"));
   document.getElementById("btn-nav-controls")?.addEventListener("click", () => goToMenuStage("controls"));
@@ -274,31 +281,372 @@ async function bootGame(touchMode = false) {
     });
   }
 
-  function returnToMainMenu() {
+  function returnToMainMenu({ keepRoom = false, statusMsg = "", isError = false } = {}) {
     if (document.pointerLockElement === canvas) {
       document.exitPointerLock?.();
     }
     sound.stopReload();
     sound.resume();
     engine.paused = false;
+    engine.mpMenuOpen = false;
     engine.resetTouchInputs?.();
     engine.weaponSystem.setActiveViewmodel(engine.player?.activeWeapon, false);
     engine.cleanupMatch();
+    engine.isMultiplayer = false;
+    engine.mpRole = "none";
+    engine.net = null;
+    if (!keepRoom && net.role !== "none") {
+      net.disconnect();
+      showMpHubView();
+    }
     engine.state = "menu";
-    goToMenuStage("home");
+    goToMenuStage(keepRoom ? "mp" : "home");
     engine._buildMenuPreview();
     ui.setPointerHint(false);
     ui.showMenu();
+    if (statusMsg) setMpStatus(statusMsg, isError, keepRoom ? "lobby" : "hub");
   }
 
-  document.getElementById("btn-quick-deploy")?.addEventListener("click", launchMatch);
+  // --------------------------------------------------------------------------
+  // MULTIPLAYER HUB & LOBBY WIRING (WebRTC P2P via PeerJS)
+  // --------------------------------------------------------------------------
+  const mpHub = document.getElementById("mp-hub");
+  const mpLobby = document.getElementById("mp-lobby");
+  const mpNameInput = document.getElementById("mp-name");
+  const mpJoinCodeInput = document.getElementById("mp-join-code");
+  const mpStatusEl = document.getElementById("mp-status");
+  const mpLobbyStatusEl = document.getElementById("mp-lobby-status");
+  const mpRoomCodeEl = document.getElementById("mp-room-code");
+  const mpRosterCountEl = document.getElementById("mp-roster-count");
+  const mpRoleTagEl = document.getElementById("mp-role-tag");
+  const mpRosterEl = document.getElementById("mp-roster");
+  const mpScoreGroup = document.getElementById("mp-score-group");
+  const mpBotsGroup = document.getElementById("mp-bots-group");
+  const mpDiffWrap = document.getElementById("mp-diff-wrap");
+  const mpDiffGroup = document.getElementById("mp-diff-group");
+  const btnMpHost = document.getElementById("btn-mp-host");
+  const btnMpJoin = document.getElementById("btn-mp-join");
+  const btnMpStart = document.getElementById("btn-mp-start");
+  const mpWaitMsg = document.getElementById("mp-wait-msg");
+
+  const savedName = localStorage.getItem("thaye_mp_name");
+  if (mpNameInput) {
+    mpNameInput.value = savedName || `OP-${Math.floor(100 + Math.random() * 900)}`;
+    mpNameInput.addEventListener("input", () => {
+      localStorage.setItem("thaye_mp_name", mpNameInput.value.trim().toUpperCase().slice(0, 12));
+    });
+  }
+
+  function setMpStatus(msg, isError = false, target = "hub") {
+    const el = target === "lobby" ? mpLobbyStatusEl : mpStatusEl;
+    if (!el) return;
+    if (!msg) {
+      el.classList.add("hidden");
+      el.textContent = "";
+      return;
+    }
+    el.textContent = msg;
+    el.classList.toggle("error", !!isError);
+    el.classList.remove("hidden");
+  }
+
+  function showMpHubView() {
+    mpLobby?.classList.add("hidden");
+    mpHub?.classList.remove("hidden");
+    setMpStatus("", false, "lobby");
+    if (btnMpHost) {
+      btnMpHost.disabled = false;
+      btnMpHost.textContent = "HOST ROOM";
+    }
+    if (btnMpJoin) {
+      btnMpJoin.disabled = false;
+      btnMpJoin.textContent = "JOIN";
+    }
+  }
+
+  function showMpLobbyView() {
+    mpHub?.classList.add("hidden");
+    mpLobby?.classList.remove("hidden");
+    setMpStatus("", false, "hub");
+  }
+
+  function renderMpLobby(lobby) {
+    if (!lobby || lobby.role === "none") {
+      showMpHubView();
+      return;
+    }
+    showMpLobbyView();
+
+    const isHost = lobby.role === "host";
+    if (mpRoomCodeEl) mpRoomCodeEl.textContent = `THAYE-${lobby.roomCode}`;
+    if (mpRoleTagEl) mpRoleTagEl.textContent = isHost ? "HOST" : "CLIENT";
+    if (mpRosterCountEl) mpRosterCountEl.textContent = `PLAYERS (${lobby.players.length} / 5)`;
+
+    const botsOn = !!lobby.settings?.fillBots;
+    const botSlots = botsOn ? Math.max(0, 5 - lobby.players.length) : 0;
+    const botNames = ["ARJUN", "ROHAN", "KABIR", "VIKRAM"];
+    const usedSlots = new Set(lobby.players.map((p) => p.slot));
+    const freeSlots = [0, 1, 2, 3, 4].filter((s) => !usedSlots.has(s));
+
+    if (mpRosterEl) {
+      const humanHtml = lobby.players
+        .map((p) => {
+          const pal = MP_PALETTES[p.slot % MP_PALETTES.length];
+          const isSelf = p.id === lobby.localId;
+          const pingText = p.isHost ? "HOST" : p.ping > 0 ? `${p.ping}ms` : "...";
+          return `
+            <div class="mp-player-row ${isSelf ? "is-self" : ""}">
+              <span class="mp-dot" style="background:${pal.hex}"></span>
+              <span>${p.name}${isSelf ? " (YOU)" : ""}</span>
+              ${p.isHost ? `<span class="mp-badge">HOST</span>` : ""}
+              <span class="mp-ping">${p.isHost ? "0ms" : pingText}</span>
+            </div>
+          `;
+        })
+        .join("");
+
+      const botHtml = Array.from({ length: botSlots }, (_, idx) => {
+        const s = freeSlots[idx] ?? idx;
+        const pal = MP_PALETTES[s % MP_PALETTES.length];
+        return `
+          <div class="mp-player-row is-bot">
+            <span class="mp-dot" style="background:${pal.hex}"></span>
+            <span>${botNames[idx % botNames.length]}</span>
+            <span class="mp-badge">BOT</span>
+          </div>
+        `;
+      }).join("");
+
+      mpRosterEl.innerHTML = humanHtml + botHtml;
+    }
+
+    // Sync settings UI
+    const syncGroup = (groupEl, valStr) => {
+      if (!groupEl) return;
+      groupEl.classList.toggle("readonly", !isHost);
+      groupEl.querySelectorAll(".seg-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.value === String(valStr));
+      });
+    };
+    syncGroup(mpScoreGroup, lobby.settings?.scoreLimit ?? 20);
+    syncGroup(mpBotsGroup, !!lobby.settings?.fillBots);
+    syncGroup(mpDiffGroup, lobby.settings?.difficulty ?? "hard");
+    mpDiffWrap?.classList.toggle("hidden", !lobby.settings?.fillBots);
+
+    if (btnMpStart && mpWaitMsg) {
+      if (isHost) {
+        btnMpStart.classList.remove("hidden");
+        mpWaitMsg.classList.add("hidden");
+        const canStart = lobby.players.length >= 2;
+        btnMpStart.disabled = !canStart;
+        btnMpStart.textContent = canStart ? `START MATCH (${lobby.players.length}P)` : "NEED 2+ PLAYERS";
+      } else {
+        btnMpStart.classList.add("hidden");
+        mpWaitMsg.classList.remove("hidden");
+      }
+    }
+  }
+
+  function wireMpSeg(groupEl, key, parseFn = (v) => v) {
+    if (!groupEl) return;
+    groupEl.querySelectorAll(".seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (!net.isHost()) return;
+        sound.playSwitch();
+        net.updateSettings({ [key]: parseFn(btn.dataset.value) });
+      });
+    });
+  }
+  wireMpSeg(mpScoreGroup, "scoreLimit", (v) => parseInt(v, 10));
+  wireMpSeg(mpBotsGroup, "fillBots", (v) => v === "true");
+  wireMpSeg(mpDiffGroup, "difficulty", (v) => v);
+
+  net.setCallbacks({
+    onLobbyUpdate: (lobby) => {
+      renderMpLobby(lobby);
+    },
+    onStatus: (msg, isError) => {
+      setMpStatus(msg, isError, net.role === "none" ? "hub" : "lobby");
+    },
+    onError: (msg) => {
+      showMpHubView();
+      setMpStatus(msg, true, "hub");
+    },
+    onMatchStart: (payload) => {
+      sound.init();
+      sound.setVolume(parseFloat(volInput.value));
+      engine.startMultiplayerMatch(net, payload);
+    },
+    onMessage: (fromPeerId, msg) => {
+      engine.handleNetworkMessage(fromPeerId, msg);
+    },
+    onPlayerLeft: (player) => {
+      if (engine.isMultiplayer && engine.state === "playing") {
+        engine.removeMultiplayerCombatant(player.id);
+      }
+    },
+    onHostDisconnect: (wasInMatch) => {
+      if (wasInMatch || engine.state === "gameover") {
+        returnToMainMenu({ keepRoom: false, statusMsg: "Host disconnected from room.", isError: true });
+        goToMenuStage("mp");
+      } else {
+        showMpHubView();
+        setMpStatus("Host closed the room.", true, "hub");
+      }
+    },
+    onReturnLobby: () => {
+      returnToMainMenu({ keepRoom: true });
+    },
+  });
+
+  btnMpHost?.addEventListener("click", async () => {
+    if (engine.state === "loading") {
+      setMpStatus("Still loading arena assets...", false, "hub");
+      return;
+    }
+    sound.init();
+    sound.playSwitch();
+    btnMpHost.disabled = true;
+    btnMpHost.textContent = "CREATING ROOM...";
+    if (btnMpJoin) btnMpJoin.disabled = true;
+    setMpStatus("Opening P2P room...", false, "hub");
+    try {
+      await net.createRoom(mpNameInput?.value, {
+        scoreLimit: 20,
+        fillBots: false,
+        difficulty: "hard",
+      });
+      setMpStatus("", false, "lobby");
+    } catch (_) {
+      // onError already displays message & resets buttons
+    }
+  });
+
+  async function handleJoinClick() {
+    if (engine.state === "loading") {
+      setMpStatus("Still loading arena assets...", false, "hub");
+      return;
+    }
+    sound.init();
+    sound.playSwitch();
+    const code = normalizeRoomCode(mpJoinCodeInput?.value);
+    if (btnMpJoin) {
+      btnMpJoin.disabled = true;
+      btnMpJoin.textContent = "JOINING...";
+    }
+    if (btnMpHost) btnMpHost.disabled = true;
+    try {
+      await net.joinRoom(code, mpNameInput?.value);
+    } catch (_) {
+      // onError handles UI reset
+    }
+  }
+
+  btnMpJoin?.addEventListener("click", handleJoinClick);
+  mpJoinCodeInput?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") handleJoinClick();
+  });
+
+  document.getElementById("btn-mp-copy-code")?.addEventListener("click", async () => {
+    if (!net.roomCode) return;
+    sound.playSwitch();
+    try {
+      await navigator.clipboard.writeText(net.roomCode);
+      setMpStatus(`Copied room code: ${net.roomCode}`, false, "lobby");
+    } catch (_) {
+      setMpStatus(`Room code: ${net.roomCode}`, false, "lobby");
+    }
+  });
+
+  const btnMpCopyLink = document.getElementById("btn-mp-copy-link");
+  if (touchMode && btnMpCopyLink && typeof navigator.share === "function") {
+    btnMpCopyLink.textContent = "SHARE LINK";
+  }
+
+  btnMpCopyLink?.addEventListener("click", async () => {
+    if (!net.roomCode) return;
+    sound.playSwitch();
+    const url = new URL(window.location.href);
+    url.searchParams.delete("touch");
+    url.searchParams.set("room", net.roomCode);
+    const shareUrl = url.toString();
+
+    if (touchMode && typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          title: "Thaye-Thaye",
+          text: `Join my Thaye-Thaye room (${net.roomCode})!`,
+          url: shareUrl,
+        });
+        return;
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setMpStatus("Invite link copied to clipboard!", false, "lobby");
+    } catch (_) {
+      setMpStatus(shareUrl, false, "lobby");
+    }
+  });
+
+  function launchMultiplayerMatch() {
+    if (!net.isHost() || net.players.length < 2) return;
+    sound.init();
+    sound.setVolume(parseFloat(volInput.value));
+    const payload = engine.buildHostMatchPayload(net);
+    net.broadcastMatchStart(payload);
+    engine.startMultiplayerMatch(net, payload);
+  }
+
+  btnMpStart?.addEventListener("click", launchMultiplayerMatch);
+
+  document.getElementById("btn-mp-leave")?.addEventListener("click", () => {
+    sound.playSwitch();
+    net.disconnect();
+    showMpHubView();
+    setMpStatus("", false, "hub");
+  });
+
+  document.getElementById("btn-mp-back")?.addEventListener("click", () => {
+    if (net.role !== "none") {
+      net.disconnect();
+      showMpHubView();
+    }
+    goToMenuStage("home");
+  });
+
+  document.getElementById("btn-mp-back-lobby")?.addEventListener("click", () => {
+    if (!net.isHost()) return;
+    sound.playSwitch();
+    net.broadcastReturnLobby();
+    returnToMainMenu({ keepRoom: true });
+  });
+
+  // Auto-open Multiplayer stage if launched via ?room=XXXXX invite URL
+  const urlParams = new URLSearchParams(window.location.search);
+  const inviteCode = normalizeRoomCode(urlParams.get("room"));
+  if (inviteCode && mpJoinCodeInput) {
+    mpJoinCodeInput.value = inviteCode;
+    goToMenuStage("mp");
+    setMpStatus(`Invite ready for THAYE-${inviteCode}. Click JOIN when loaded.`, false, "hub");
+  }
+
   document.getElementById("btn-deploy").addEventListener("click", launchMatch);
-  document.getElementById("btn-play-again").addEventListener("click", launchMatch);
-  document.getElementById("btn-change-char").addEventListener("click", returnToMainMenu);
+  document.getElementById("btn-play-again").addEventListener("click", () => {
+    if (engine.isMultiplayer) {
+      if (net.isHost()) launchMultiplayerMatch();
+    } else {
+      launchMatch();
+    }
+  });
+  document.getElementById("btn-change-char").addEventListener("click", () => returnToMainMenu());
   document.getElementById("btn-resume-match")?.addEventListener("click", () => {
     engine.resumeMatch();
   });
-  document.getElementById("btn-quit-menu")?.addEventListener("click", returnToMainMenu);
+  document.getElementById("btn-quit-menu")?.addEventListener("click", () => returnToMainMenu());
 
   engine.init().catch((err) => {
     console.error("Failed to initialize game:", err);

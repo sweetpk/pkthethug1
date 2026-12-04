@@ -37,6 +37,17 @@ export const BOT_PALETTES = [
   },
 ];
 
+export const MP_PALETTES = [
+  {
+    name: "CYAN",
+    hex: "#24d8ff",
+    color: 0x24d8ff,
+    armor: 0xfacc15,
+    visor: 0x1ee8ff,
+  },
+  ...BOT_PALETTES,
+];
+
 export const LIMB_ZONES = {
   head: {
     bones: ["mixamorigHead", "mixamorigHeadTop_End"],

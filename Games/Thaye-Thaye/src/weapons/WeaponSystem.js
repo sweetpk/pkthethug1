@@ -537,7 +537,7 @@ export class WeaponSystem {
     }
   }
 
-  spawnGrenade(origin, dir, thrower, inheritVel = new THREE.Vector3()) {
+  spawnGrenade(origin, dir, thrower, inheritVel = new THREE.Vector3(), gid = null) {
     const mesh = this.createThirdPersonModel("grenade");
     mesh.scale.setScalar(1.35);
     mesh.position.copy(origin);
@@ -550,6 +550,7 @@ export class WeaponSystem {
       .addScaledVector(inheritVel, 0.35);
 
     this.grenades.push({
+      gid,
       mesh,
       pos: origin.clone(),
       vel,
@@ -558,6 +559,15 @@ export class WeaponSystem {
       fuse: 1.65,
       bounceCooldown: 0,
     });
+  }
+
+  removeGrenadeById(gid) {
+    if (gid == null) return false;
+    const idx = this.grenades.findIndex((g) => g.gid === gid);
+    if (idx === -1) return false;
+    const [g] = this.grenades.splice(idx, 1);
+    this.scene.remove(g.mesh);
+    return true;
   }
 
   spawnExplosion(pos) {

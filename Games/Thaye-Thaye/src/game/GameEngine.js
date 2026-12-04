@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { ArenaWorld } from "../world/ArenaWorld.js";
-import { CharacterFactory, BOT_PALETTES, LIMB_ZONES } from "../characters/CharacterFactory.js";
+import { CharacterFactory, BOT_PALETTES, MP_PALETTES, LIMB_ZONES } from "../characters/CharacterFactory.js";
 import { WeaponSystem, WEAPON_STATS } from "../weapons/WeaponSystem.js";
 import { RagdollSystem } from "../physics/RagdollSystem.js";
 import { Combatant } from "./Combatant.js";
@@ -44,6 +44,19 @@ export class GameEngine {
     this.combatants = [];
     this.player = null;
     this.botControllers = [];
+    this.combatantById = new Map();
+
+    // Multiplayer state (off by default — offline mode untouched)
+    this.isMultiplayer = false;
+    this.mpRole = "none"; // none | host | client
+    this.net = null;
+    this.mpMenuOpen = false;
+    this.netSendTimer = 0;
+    this.mpHumanCount = 0;
+    this.mpBotCount = 0;
+    this._nextGrenadeId = 1;
+    this._explodedGids = new Set();
+    this.onMultiplayerNotice = null;
 
     this.matchTime = 300;
     this.matchClock = 0;
@@ -154,10 +167,20 @@ export class GameEngine {
     this.weaponSystem.clearProjectiles();
     this.combatants = [];
     this.botControllers = [];
+    this.combatantById?.clear();
+    this._explodedGids?.clear();
+    this._nextGrenadeId = 1;
     this.player = null;
+    this.mpMenuOpen = false;
   }
 
   startMatch({ gender, difficulty, scoreLimit }) {
+    this.isMultiplayer = false;
+    this.mpRole = "none";
+    this.net = null;
+    this.mpMenuOpen = false;
+    this.mpHumanCount = 0;
+    this.mpBotCount = 0;
     this.selectedGender = gender;
     this.difficulty = difficulty;
     this.scoreLimit = scoreLimit;
@@ -243,6 +266,159 @@ export class GameEngine {
     this.requestLock();
   }
 
+  buildHostMatchPayload(netManager) {
+    const entries = [];
+    const usedSlots = new Set();
+
+    for (const p of netManager.players) {
+      usedSlots.add(p.slot);
+      entries.push({
+        id: p.id,
+        name: p.name,
+        slot: p.slot,
+        isBot: false,
+      });
+    }
+
+    if (netManager.settings.fillBots) {
+      let botIdx = 0;
+      for (let slot = 0; slot < 5 && entries.length < 5; slot++) {
+        if (usedSlots.has(slot)) continue;
+        usedSlots.add(slot);
+        entries.push({
+          id: `bot_${botIdx}`,
+          name: BOT_NAMES[botIdx % BOT_NAMES.length],
+          slot,
+          isBot: true,
+        });
+        botIdx += 1;
+      }
+    }
+
+    const spawns = [...this.arena.spawns].sort(() => Math.random() - 0.5);
+    entries.forEach((e, idx) => {
+      const sp = spawns[idx % spawns.length];
+      e.spawnPos = [sp.position.x, sp.position.y, sp.position.z];
+      e.spawnYaw = sp.yaw;
+    });
+
+    return {
+      scoreLimit: netManager.settings.scoreLimit || 20,
+      difficulty: netManager.settings.difficulty || "hard",
+      matchTime: 300,
+      combatants: entries,
+    };
+  }
+
+  startMultiplayerMatch(netManager, matchPayload) {
+    this.isMultiplayer = true;
+    this.mpRole = netManager.role;
+    this.net = netManager;
+    this.selectedGender = "male";
+    this.difficulty = matchPayload.difficulty || "hard";
+    this.scoreLimit = matchPayload.scoreLimit || 20;
+    this.coyoteTimer = 0;
+    this.jumpBufferTimer = 0;
+    this.wasPlayerGrounded = true;
+    this.landDip = 0;
+    this.tpsCamDist = 2.15;
+    this.tpsAdsAlpha = 0;
+    this.tpsRecoilZ = 0;
+    this.mouseDown = false;
+    this.adsDown = false;
+    this.camRecoilPitch = 0;
+    this.camRecoilYaw = 0;
+    this.camShake = 0;
+
+    if (this.previewChar) {
+      this.scene.remove(this.previewChar.root);
+      this.charFactory.disposeCharacter(this.previewChar);
+      this.previewChar = null;
+    }
+    this.cleanupMatch();
+
+    let humanCount = 0;
+    let botCount = 0;
+
+    for (const entry of matchPayload.combatants) {
+      const isLocal = entry.id === netManager.localId;
+      const isBot = !!entry.isBot;
+      if (isBot) botCount += 1;
+      else humanCount += 1;
+
+      const palette = MP_PALETTES[entry.slot % MP_PALETTES.length];
+      const c = new Combatant({
+        id: entry.id,
+        name: entry.name,
+        isPlayer: isLocal,
+        isRemote: !isLocal,
+        isHuman: !isBot,
+        spawnArmor: isBot ? 50 : 75,
+        gender: "male",
+        palette,
+        charFactory: this.charFactory,
+        weaponSystem: this.weaponSystem,
+        scene: this.scene,
+      });
+
+      const spPos = new THREE.Vector3(entry.spawnPos[0], entry.spawnPos[1], entry.spawnPos[2]);
+      c.spawnAt(spPos, entry.spawnYaw);
+      this.combatants.push(c);
+      this.combatantById.set(c.id, c);
+
+      if (isLocal) {
+        this.player = c;
+        if (c.charInst) c.charInst.root.visible = this.thirdPerson;
+      } else if (isBot && this.mpRole === "host") {
+        const bc = new BotController(c, this.arena, this.difficulty);
+        bc.onSpawn();
+        this.botControllers.push(bc);
+      }
+    }
+
+    this.mpHumanCount = humanCount;
+    this.mpBotCount = botCount;
+
+    for (const pk of this.arena.pickups) {
+      pk.active = true;
+      pk.respawnTimer = 0;
+    }
+
+    this.matchTime = matchPayload.matchTime || 300;
+    this.matchClock = 0;
+    this.paused = false;
+    this.mpMenuOpen = false;
+    this.netSendTimer = 0;
+    this.multiKillCount = 0;
+    this.multiKillTimer = 0;
+    this.fovKick = 0;
+    this.camera.fov = this.thirdPerson ? 72 : 76;
+    this.camera.updateProjectionMatrix();
+    this.state = "playing";
+    this.weaponSystem.setActiveViewmodel(this.player.activeWeapon, !this.thirdPerson);
+    this.resetTouchInputs();
+    this.ui.showMatchHUD(this.scoreLimit, {
+      isMultiplayer: true,
+      isHost: this.mpRole === "host",
+      humanCount,
+      botCount,
+    });
+    this.ui.setPointerHint(false);
+    this.requestLock();
+  }
+
+  removeMultiplayerCombatant(playerId) {
+    const c = this.combatantById.get(playerId);
+    if (!c) return;
+    this.combatantById.delete(playerId);
+    this.combatants = this.combatants.filter((x) => x.id !== playerId);
+    const leftName = c.name;
+    c.dispose();
+    if (this.state === "playing") {
+      this.ui.showKillBanner(`${leftName} LEFT THE MATCH`);
+    }
+  }
+
   resetTouchInputs() {
     if (!this.isTouchMode) return;
     this.touchMoveX = 0;
@@ -257,7 +433,19 @@ export class GameEngine {
   }
 
   pauseMatch() {
-    if (this.state !== "playing" || this.paused) return;
+    if (this.state !== "playing") return;
+    if (this.isMultiplayer) {
+      if (this.mpMenuOpen) return;
+      this.mpMenuOpen = true;
+      this.mouseDown = false;
+      this.adsDown = false;
+      this.keys = {};
+      this.resetTouchInputs();
+      this.ui.setScoreboardVisible(false, this.combatants);
+      this.ui.setPointerHint(true);
+      return;
+    }
+    if (this.paused) return;
     this.paused = true;
     this.sound.pause();
     this.resetTouchInputs();
@@ -270,6 +458,7 @@ export class GameEngine {
     this.sound.init();
     this.sound.resume();
     this.paused = false;
+    this.mpMenuOpen = false;
     this.ui.setPointerHint(false);
     this.requestLock();
   }
@@ -292,17 +481,26 @@ export class GameEngine {
       const wasLocked = this.pointerLocked;
       this.pointerLocked = document.pointerLockElement === this.canvas;
       if (this.state === "playing" && !this.pointerLocked) {
-        if (wasLocked) {
-          this.paused = true;
-          this.sound.pause();
-          this.ui.setScoreboardVisible(false, this.combatants);
+        if (this.isMultiplayer) {
+          if (wasLocked) {
+            this.mpMenuOpen = true;
+            this.ui.setScoreboardVisible(false, this.combatants);
+          }
+          this.ui.setPointerHint(this.mpMenuOpen);
+        } else {
+          if (wasLocked) {
+            this.paused = true;
+            this.sound.pause();
+            this.ui.setScoreboardVisible(false, this.combatants);
+          }
+          this.ui.setPointerHint(this.paused);
         }
-        this.ui.setPointerHint(this.paused);
         this.mouseDown = false;
         this.adsDown = false;
         this.keys = {};
       } else if (this.pointerLocked) {
         this.paused = false;
+        this.mpMenuOpen = false;
         this.sound.resume();
         this.ui.setPointerHint(false);
       }
@@ -310,14 +508,18 @@ export class GameEngine {
 
     document.addEventListener("pointerlockerror", () => {
       if (this.state === "playing") {
-        this.paused = true;
-        this.sound.pause();
+        if (this.isMultiplayer) {
+          this.mpMenuOpen = true;
+        } else {
+          this.paused = true;
+          this.sound.pause();
+        }
         this.ui.setPointerHint(true);
       }
     });
 
     this.canvas.addEventListener("mousedown", (e) => {
-      if (this.state !== "playing" || this.paused || !this.pointerLocked) return;
+      if (this.state !== "playing" || this.paused || this.mpMenuOpen || !this.pointerLocked) return;
       this.sound.init();
       if (e.button === 2) {
         this.adsDown = true;
@@ -336,7 +538,7 @@ export class GameEngine {
     this.canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
     window.addEventListener("mousemove", (e) => {
-      if (this.state !== "playing" || !this.pointerLocked || !this.player?.alive) return;
+      if (this.state !== "playing" || this.mpMenuOpen || !this.pointerLocked || !this.player?.alive) return;
       const canAds = this.adsDown && this.player.hasLeftArm() && this.player.hasRightArm();
       const sens = 0.0021 * this.sensitivity * (canAds ? 0.65 : 1.0);
       this.player.yaw -= e.movementX * sens;
@@ -345,7 +547,7 @@ export class GameEngine {
     });
 
     window.addEventListener("wheel", (e) => {
-      if (this.state !== "playing" || !this.player?.alive || !this.pointerLocked) return;
+      if (this.state !== "playing" || this.mpMenuOpen || !this.player?.alive || !this.pointerLocked) return;
       const order = ["knife", "rifle", "shotgun", "revolver", "grenade"];
       const idx = order.indexOf(this.player.activeWeapon);
       const next = order[(idx + (e.deltaY > 0 ? 1 : order.length - 1)) % order.length];
@@ -353,7 +555,7 @@ export class GameEngine {
     });
 
     window.addEventListener("keydown", (e) => {
-      if (this.state !== "playing" || this.paused) return;
+      if (this.state !== "playing" || this.paused || this.mpMenuOpen) return;
       this.keys[e.code] = true;
 
       if (e.code === "Tab") {
@@ -488,7 +690,7 @@ export class GameEngine {
         "touchstart",
         (e) => {
           e.preventDefault();
-          if (this.state !== "playing" || this.paused || joyTouchId !== null) return;
+          if (this.state !== "playing" || this.paused || this.mpMenuOpen || joyTouchId !== null) return;
           this.sound.init();
           const t = e.changedTouches[0];
           if (!t) return;
@@ -546,7 +748,7 @@ export class GameEngine {
         "touchstart",
         (e) => {
           e.preventDefault();
-          if (this.state !== "playing" || this.paused) return;
+          if (this.state !== "playing" || this.paused || this.mpMenuOpen) return;
           this.sound.init();
           if (this.scoreboardToggled) {
             this.scoreboardToggled = false;
@@ -604,7 +806,7 @@ export class GameEngine {
         (e) => {
           e.preventDefault();
           e.stopPropagation();
-          if (this.state !== "playing" || this.paused) return;
+          if (this.state !== "playing" || this.paused || this.mpMenuOpen) return;
           this.sound.init();
           const t = e.changedTouches[0];
           if (t && fireTouchId === null) {
@@ -688,7 +890,7 @@ export class GameEngine {
     };
 
     bindTouchAction(btnAds, () => {
-      if (this.state !== "playing" || this.paused || !this.player?.alive) return;
+      if (this.state !== "playing" || this.paused || this.mpMenuOpen || !this.player?.alive) return;
       if (this.player.activeWeapon === "knife" || this.player.activeWeapon === "grenade") {
         this.adsDown = false;
         return;
@@ -697,7 +899,7 @@ export class GameEngine {
     });
 
     bindTouchAction(btnJump, () => {
-      if (this.state !== "playing" || this.paused || !this.player?.alive) return;
+      if (this.state !== "playing" || this.paused || this.mpMenuOpen || !this.player?.alive) return;
       if (this.touchCrouch) {
         this.touchCrouch = false;
       }
@@ -705,7 +907,7 @@ export class GameEngine {
     });
 
     const toggleCrouch = () => {
-      if (this.state !== "playing" || this.paused || !this.player?.alive) return;
+      if (this.state !== "playing" || this.paused || this.mpMenuOpen || !this.player?.alive) return;
       if (this.player.isLegCrippled()) return;
       this.touchCrouch = !this.touchCrouch;
     };
@@ -713,7 +915,7 @@ export class GameEngine {
     bindTouchAction(document.getElementById("stance-pill"), toggleCrouch);
 
     const triggerReload = () => {
-      if (this.state !== "playing" || this.paused || !this.player?.alive) return;
+      if (this.state !== "playing" || this.paused || this.mpMenuOpen || !this.player?.alive) return;
       if (this.player.hasRightArm() && this.player.startReload()) {
         this.adsDown = false;
         this.sound.playReload(this.player.activeWeapon);
@@ -723,12 +925,12 @@ export class GameEngine {
     bindTouchAction(document.getElementById("ammo-readout"), triggerReload);
 
     bindTouchAction(btnFrag, () => {
-      if (this.state !== "playing" || this.paused || !this.player?.alive) return;
+      if (this.state !== "playing" || this.paused || this.mpMenuOpen || !this.player?.alive) return;
       this._throwQuickGrenade();
     });
 
     const toggleCam = () => {
-      if (this.state !== "playing" || this.paused) return;
+      if (this.state !== "playing" || this.paused || this.mpMenuOpen) return;
       this._toggleCameraView();
     };
     bindTouchAction(btnCam, toggleCam);
@@ -736,7 +938,7 @@ export class GameEngine {
 
     bindTouchAction(btnPause, () => {
       if (this.state !== "playing") return;
-      if (this.paused) this.resumeMatch();
+      if (this.paused || this.mpMenuOpen) this.resumeMatch();
       else this.pauseMatch();
     });
 
@@ -758,7 +960,7 @@ export class GameEngine {
 
     document.querySelectorAll(".w-slot[data-weapon]").forEach((slot) => {
       bindTouchAction(slot, () => {
-        if (this.state !== "playing" || this.paused || !this.player?.alive) return;
+        if (this.state !== "playing" || this.paused || this.mpMenuOpen || !this.player?.alive) return;
         const w = slot.dataset.weapon;
         if (w) {
           if (w === "knife" || w === "grenade") this.adsDown = false;
@@ -812,7 +1014,7 @@ export class GameEngine {
   }
 
   _applyTouchLook(dx, dy) {
-    if (this.state !== "playing" || this.paused || !this.player?.alive) return;
+    if (this.state !== "playing" || this.paused || this.mpMenuOpen || !this.player?.alive) return;
     const canAds = this.adsDown && this.player.hasLeftArm() && this.player.hasRightArm();
 
     // Sticky reticle friction when crosshair is already over a visible enemy on touch
@@ -993,14 +1195,57 @@ export class GameEngine {
       thrower.animator.triggerSlash();
     }
 
+    if (this.isMultiplayer && this.mpRole === "client" && thrower.isPlayer) {
+      this.net?.sendToHost({
+        type: "c_grenade",
+        origin: [origin.x, origin.y, origin.z],
+        dir: [dir.x, dir.y, dir.z],
+        vel: [thrower.vel.x, thrower.vel.y, thrower.vel.z],
+      });
+      return;
+    }
+
     const nearWall = this.arena.raycast(origin, dir, 0.65);
     const fwdOffset = nearWall ? Math.max(0.10, nearWall.distance - 0.16) : 0.52;
     const spawnPos = origin.clone().addScaledVector(dir, fwdOffset);
     spawnPos.y -= 0.06;
-    this.weaponSystem.spawnGrenade(spawnPos, dir, thrower, thrower.vel);
+    const gid = this.isMultiplayer ? this._nextGrenadeId++ : null;
+    this.weaponSystem.spawnGrenade(spawnPos, dir, thrower, thrower.vel, gid);
+
+    if (this.isMultiplayer && this.mpRole === "host") {
+      this.net?.sendToAll({
+        type: "ev_grenade",
+        gid,
+        throwerId: thrower.id,
+        pos: [spawnPos.x, spawnPos.y, spawnPos.z],
+        dir: [dir.x, dir.y, dir.z],
+        vel: [thrower.vel.x, thrower.vel.y, thrower.vel.z],
+      });
+    }
   }
 
   _detonateGrenade(g) {
+    if (this.isMultiplayer && this.mpRole === "client") {
+      if (g.gid != null && this._explodedGids.has(g.gid)) return;
+      if (g.gid != null) this._explodedGids.add(g.gid);
+      const distToPlayer = this.player ? g.pos.distanceTo(this.player.pos) : 30;
+      const audioGain = Math.max(0, 1.0 - distToPlayer / 38);
+      this.sound.playExplosion(audioGain);
+      if (distToPlayer < 16) {
+        this.camShake = Math.min(0.14, this.camShake + (1 - distToPlayer / 16) * 0.11);
+      }
+      return;
+    }
+
+    if (this.isMultiplayer && this.mpRole === "host" && g.gid != null) {
+      this._explodedGids.add(g.gid);
+      this.net?.sendToAll({
+        type: "ev_explode",
+        gid: g.gid,
+        pos: [g.pos.x, g.pos.y, g.pos.z],
+      });
+    }
+
     const distToPlayer = this.player ? g.pos.distanceTo(this.player.pos) : 30;
     const audioGain = Math.max(0, 1.0 - distToPlayer / 38);
     this.sound.playExplosion(audioGain);
@@ -1058,8 +1303,27 @@ export class GameEngine {
         const killer = c === g.thrower ? c : g.thrower;
         this._handleKill(killer, c, hitInfo, st);
       } else if (res.actualDmg > 0) {
-        c.vel.addScaledVector(blastDir, st.hitKnockback * falloff);
+        const kb = st.hitKnockback * falloff;
+        c.vel.addScaledVector(blastDir, kb);
         this.ragdolls.spawnBloodBurst(torso, blastDir.clone().multiplyScalar(3.5), 6, false);
+
+        if (this.isMultiplayer && this.mpRole === "host") {
+          this.net?.sendToAll({
+            type: "ev_damage",
+            shooterId: g.thrower?.id || null,
+            victimId: c.id,
+            weaponId: "grenade",
+            hp: c.hp,
+            armor: c.armor,
+            point: [torso.x, torso.y, torso.z],
+            dir: [blastDir.x, blastDir.y, blastDir.z],
+            headshot: false,
+            actualDmg: res.actualDmg,
+            knockback: kb,
+            isBlast: true,
+            blastCenter: [blastCenter.x, blastCenter.y, blastCenter.z],
+          });
+        }
 
         // Close non-lethal frag blasts can blow off a limb too
         if (res.actualDmg >= 35 && c.charInst) {
@@ -1077,7 +1341,7 @@ export class GameEngine {
     }
   }
 
-  _severCombatantLimb(victim, zone, hitPoint, dir, impulse, shooter) {
+  _severCombatantLimb(victim, zone, hitPoint, dir, impulse, shooter, broadcast = true) {
     if (!victim?.charInst) return false;
     const boneName = LIMB_ZONES[zone]?.rootBone;
     const limbPos = new THREE.Vector3();
@@ -1135,6 +1399,20 @@ export class GameEngine {
       this.ui.showKillBanner(`YOUR ${partNames[zone] || "LIMB"} WAS BLOWN OFF${effectTag}`);
     } else if (shooter?.isPlayer) {
       this.ui.showKillBanner(`SEVERED ${victim.name}'S ${partNames[zone] || "LIMB"}!`);
+    }
+
+    if (broadcast && this.isMultiplayer && this.mpRole === "host") {
+      this.net?.sendToAll({
+        type: "ev_sever",
+        victimId: victim.id,
+        shooterId: shooter?.id || null,
+        zone,
+        point: [hitPoint.x, hitPoint.y, hitPoint.z],
+        dir: [dir.x, dir.y, dir.z],
+        impulse,
+        bleedRate: victim.bleedRate,
+        shooterGibs: shooter ? shooter.gibs : 0,
+      });
     }
 
     return true;
@@ -1228,6 +1506,7 @@ export class GameEngine {
 
     // Track per-victim damage in case multiple shotgun pellets hit same target
     const victimHits = new Map();
+    const tracerSegments = [];
 
     for (let pIdx = 0; pIdx < st.pellets; pIdx++) {
       const dir = baseDir.clone();
@@ -1340,12 +1619,18 @@ export class GameEngine {
         if (shooter.activeWeapon !== "knife") {
           const tracerOrigin = hitRes.distance < 0.75 ? origin.clone().lerp(muzzleStart, 0.35) : muzzleStart;
           this.weaponSystem.spawnTracer(tracerOrigin, hitRes.point, st.tracerColor);
+          tracerSegments.push({ end: [hitRes.point.x, hitRes.point.y, hitRes.point.z], wallNormal: null, isSteel: false });
         }
       } else {
         const endPt = wallHit ? wallHit.point : origin.clone().addScaledVector(dir, st.range);
         if (shooter.activeWeapon !== "knife") {
           const tracerOrigin = wallHit && wallHit.distance < 0.75 ? origin.clone().lerp(muzzleStart, 0.35) : muzzleStart;
           this.weaponSystem.spawnTracer(tracerOrigin, endPt, st.tracerColor);
+          tracerSegments.push({
+            end: [endPt.x, endPt.y, endPt.z],
+            wallNormal: wallHit ? [wallHit.normal.x, wallHit.normal.y, wallHit.normal.z] : null,
+            isSteel: !!wallHit?.isSteel,
+          });
         }
         if (wallHit) {
           this.weaponSystem.spawnImpactSparks(wallHit.point, wallHit.normal, shooter.activeWeapon === "shotgun" ? 3 : 6);
@@ -1368,7 +1653,55 @@ export class GameEngine {
       this.fovKick = Math.min(fovCap, this.fovKick + fovAdd);
     }
 
-    // Apply aggregated damage, live bullet impact pushback, wall splatter, & live dismemberment!
+    if (this.isMultiplayer && this.mpRole === "client" && shooter.isPlayer) {
+      const hits = [];
+      for (const [victim, info] of victimHits.entries()) {
+        hits.push({
+          victimId: victim.id,
+          dmg: info.dmg,
+          zone: info.zone,
+          point: [info.point.x, info.point.y, info.point.z],
+          dir: [info.dir.x, info.dir.y, info.dir.z],
+          dist: info.dist,
+          headshot: info.headshot,
+        });
+      }
+      this.net?.sendToHost({
+        type: "c_fire",
+        weapon: shooter.activeWeapon,
+        muzzle: [muzzleStart.x, muzzleStart.y, muzzleStart.z],
+        dir: [baseDir.x, baseDir.y, baseDir.z],
+        tracers: tracerSegments,
+        hits,
+      });
+      return;
+    }
+
+    if (this.isMultiplayer && this.mpRole === "host") {
+      this.net?.sendToAll({
+        type: "ev_fire",
+        shooterId: shooter.id,
+        weapon: shooter.activeWeapon,
+        muzzle: [muzzleStart.x, muzzleStart.y, muzzleStart.z],
+        dir: [baseDir.x, baseDir.y, baseDir.z],
+        tracers: tracerSegments,
+      });
+    }
+
+    anyKill = this._applyAuthoritativeHits(shooter, st, victimHits);
+
+    if (shooter.isPlayer && anyHit) {
+      if (shooter.activeWeapon === "knife") {
+        this.sound.playKnifeHit();
+        this.camShake = Math.min(0.06, this.camShake + 0.022);
+      }
+      this.sound.playHitmarker(anyHeadshot, anyKill);
+      this.ui.showHitmarker(anyKill);
+    }
+  }
+
+  _applyAuthoritativeHits(shooter, st, victimHits) {
+    let anyKill = false;
     for (const [victim, info] of victimHits.entries()) {
       victim.lastAttacker = shooter;
       const result = victim.applyDamage(info.dmg);
@@ -1399,29 +1732,40 @@ export class GameEngine {
         victim.vel.z += info.dir.z * kb;
         this.ragdolls.spawnBloodBurst(info.point, info.dir.clone().multiplyScalar(3.4), 6, false);
 
+        if (this.isMultiplayer && this.mpRole === "host") {
+          this.net?.sendToAll({
+            type: "ev_damage",
+            shooterId: shooter.id,
+            victimId: victim.id,
+            weaponId: st.id,
+            hp: victim.hp,
+            armor: victim.armor,
+            point: [info.point.x, info.point.y, info.point.z],
+            dir: [info.dir.x, info.dir.y, info.dir.z],
+            headshot: !!info.headshot,
+            actualDmg: result.actualDmg,
+            knockback: kb,
+            isBlast: false,
+          });
+        }
+
         // Live Non-Lethal Limb Dismemberment (arms & legs can be shot off BEFORE dying!)
         if (victim.charInst && victim.recordLimbDamage(info.zone, info.dmg)) {
           this._severCombatantLimb(victim, info.zone, info.point, info.dir, st.impulse, shooter);
         }
       }
     }
-
-    if (shooter.isPlayer && anyHit) {
-      if (shooter.activeWeapon === "knife") {
-        this.sound.playKnifeHit();
-        this.camShake = Math.min(0.06, this.camShake + 0.022);
-      }
-      this.sound.playHitmarker(anyHeadshot, anyKill);
-      this.ui.showHitmarker(anyKill);
-    }
+    return anyKill;
   }
 
   _handleKill(killer, victim, hitInfo, weaponStats) {
     const isSelfKill = !killer || killer === victim;
     if (!isSelfKill) {
       killer.kills += 1;
-      if (killer.isPlayer && killer.alive) {
+      if (killer.isHuman && killer.alive) {
         killer.hp = Math.min(100, killer.hp + 15);
+      }
+      if (killer.isPlayer && killer.alive) {
         this.fovKick = Math.min(4.0, this.fovKick + 1.8);
         if (this.multiKillTimer > 0) this.multiKillCount += 1;
         else this.multiKillCount = 1;
@@ -1501,6 +1845,25 @@ export class GameEngine {
       this.ui.showDeathOverlay(isSelfKill ? "YOURSELF" : killer.name);
     }
 
+    if (this.isMultiplayer && this.mpRole === "host") {
+      this.net?.sendToAll({
+        type: "ev_kill",
+        killerId: killer?.id || null,
+        victimId: victim.id,
+        weaponId: weaponStats.id,
+        zone: hitInfo.zone,
+        point: [hitInfo.point.x, hitInfo.point.y, hitInfo.point.z],
+        dir: [hitInfo.dir.x, hitInfo.dir.y, hitInfo.dir.z],
+        dist: hitInfo.dist,
+        headshot: !!hitInfo.headshot,
+        dismemberedZone,
+        killerKills: killer ? killer.kills : 0,
+        killerGibs: killer ? killer.gibs : 0,
+        killerHp: killer ? killer.hp : 0,
+        victimDeaths: victim.deaths,
+      });
+    }
+
     // Check score limit victory!
     if (!isSelfKill && killer.kills >= this.scoreLimit) {
       this._endMatch();
@@ -1509,8 +1872,20 @@ export class GameEngine {
 
   _endMatch() {
     if (this.state === "gameover") return;
+    if (this.isMultiplayer && this.mpRole === "host") {
+      this.net?.sendToAll({
+        type: "ev_gameover",
+        standings: this.combatants.map((c) => ({
+          id: c.id,
+          kills: c.kills,
+          deaths: c.deaths,
+          gibs: c.gibs,
+        })),
+      });
+    }
     this.state = "gameover";
     this.paused = false;
+    this.mpMenuOpen = false;
     this.sound.stopReload();
     this.resetTouchInputs();
     this.sound.resume();
@@ -1519,7 +1894,10 @@ export class GameEngine {
     }
     this.ui.setPointerHint(false);
     this.weaponSystem.setActiveViewmodel(this.player.activeWeapon, false);
-    this.ui.showGameOver(this.combatants);
+    this.ui.showGameOver(
+      this.combatants,
+      this.isMultiplayer ? { isMultiplayer: true, isHost: this.mpRole === "host" } : null
+    );
   }
 
   _updatePlayer(dt) {
@@ -1527,7 +1905,7 @@ export class GameEngine {
     p.updateTimers(dt);
 
     if (!p.alive) {
-      p.respawnTimer -= dt;
+      p.respawnTimer = Math.max(0, p.respawnTimer - dt);
       this.ui.updateDeathCountdown(Math.max(0, Math.ceil(p.respawnTimer)));
       if (this.thirdPerson) {
         const focus = new THREE.Vector3(p.pos.x, p.pos.y + 0.45, p.pos.z);
@@ -1544,7 +1922,7 @@ export class GameEngine {
         this.camera.position.lerp(p.pos.clone().add(back), dt * 4);
         this.camera.rotation.z = THREE.MathUtils.lerp(this.camera.rotation.z, 0.38, dt * 5);
       }
-      if (p.respawnTimer <= 0) {
+      if ((!this.isMultiplayer || this.mpRole === "host") && p.respawnTimer <= 0) {
         const sp = this._pickBestSpawn();
         p.spawnAt(sp.position, sp.yaw);
         if (p.charInst) p.charInst.root.visible = this.thirdPerson;
@@ -1558,13 +1936,23 @@ export class GameEngine {
         this.camera.rotation.z = 0;
         this.weaponSystem.setActiveViewmodel(p.activeWeapon, !this.thirdPerson);
         this.ui.hideDeathOverlay();
+        if (this.isMultiplayer && this.mpRole === "host") {
+          this.net?.sendToAll({
+            type: "ev_respawn",
+            id: p.id,
+            pos: [sp.position.x, sp.position.y, sp.position.z],
+            yaw: sp.yaw,
+          });
+        }
       }
       return;
     }
 
     // Arterial stump bleeding when player is dismembered while alive
     if (p.bleedRate > 0 && p.alive) {
-      p.hp = Math.max(0, p.hp - p.bleedRate * dt);
+      if (!this.isMultiplayer || this.mpRole === "host") {
+        p.hp = Math.max(0, p.hp - p.bleedRate * dt);
+      }
       p.bleedDripTimer += dt;
       if (p.bleedDripTimer > 0.28) {
         p.bleedDripTimer = 0;
@@ -1574,7 +1962,7 @@ export class GameEngine {
           this.ragdolls.spawnBloodDecal(p.pos, 0.36);
         }
       }
-      if (p.hp <= 0) {
+      if ((!this.isMultiplayer || this.mpRole === "host") && p.hp <= 0) {
         p.alive = false;
         p.deaths += 1;
         p.respawnTimer = 3.0;
@@ -1595,21 +1983,24 @@ export class GameEngine {
     }
 
     // Movement & crouch input (Hold C only; disabled when leg-crippled)
+    const blockInput = this.isMultiplayer && this.mpMenuOpen;
     let fwdInput = 0;
     let rightInput = 0;
-    if (this.keys["KeyW"] || this.keys["ArrowUp"]) fwdInput += 1;
-    if (this.keys["KeyS"] || this.keys["ArrowDown"]) fwdInput -= 1;
-    if (this.keys["KeyD"] || this.keys["ArrowRight"]) rightInput += 1;
-    if (this.keys["KeyA"] || this.keys["ArrowLeft"]) rightInput -= 1;
-    if (this.isTouchMode) {
-      fwdInput = THREE.MathUtils.clamp(fwdInput + this.touchMoveY, -1, 1);
-      rightInput = THREE.MathUtils.clamp(rightInput + this.touchMoveX, -1, 1);
+    if (!blockInput) {
+      if (this.keys["KeyW"] || this.keys["ArrowUp"]) fwdInput += 1;
+      if (this.keys["KeyS"] || this.keys["ArrowDown"]) fwdInput -= 1;
+      if (this.keys["KeyD"] || this.keys["ArrowRight"]) rightInput += 1;
+      if (this.keys["KeyA"] || this.keys["ArrowLeft"]) rightInput -= 1;
+      if (this.isTouchMode) {
+        fwdInput = THREE.MathUtils.clamp(fwdInput + this.touchMoveY, -1, 1);
+        rightInput = THREE.MathUtils.clamp(rightInput + this.touchMoveX, -1, 1);
+      }
     }
 
     const crippled = p.isLegCrippled();
     const bothLegsLost = p.hasBothLegsSevered();
-    const shiftHeld = !!(this.keys["ShiftLeft"] || this.keys["ShiftRight"]);
-    let wantCrouch = !crippled && (!!this.keys["KeyC"] || (this.isTouchMode && this.touchCrouch));
+    const shiftHeld = !blockInput && !!(this.keys["ShiftLeft"] || this.keys["ShiftRight"]);
+    let wantCrouch = !blockInput && !crippled && (!!this.keys["KeyC"] || (this.isTouchMode && this.touchCrouch));
     if (!crippled && !wantCrouch && p.crouchAlpha > 0.04) {
       const ceilCheck = this.arena.raycast(
         new THREE.Vector3(p.pos.x, p.pos.y + 0.9, p.pos.z),
@@ -1686,19 +2077,21 @@ export class GameEngine {
     }
 
     // Continuous auto-fire & keep weapon pointed forward while shooting on the run
-    if (this.mouseDown && (this.pointerLocked || this.isTouchMode) && p.hasRightArm()) {
+    if (!blockInput && this.mouseDown && (this.pointerLocked || this.isTouchMode) && p.hasRightArm()) {
       if (!p.isReloading && p.ammo[p.activeWeapon]?.mag > 0) {
         this.weaponSystem.fireHoldTimer = Math.max(this.weaponSystem.fireHoldTimer, 0.22);
       }
       this._tryPlayerFire(false);
     }
 
-    if (this.isTouchMode && (this.mouseDown || this.touchLooking || Math.hypot(this.touchMoveX, this.touchMoveY) > 0.22)) {
+    if (!blockInput && this.isTouchMode && (this.mouseDown || this.touchLooking || Math.hypot(this.touchMoveX, this.touchMoveY) > 0.22)) {
       this._applyTouchAimMagnetism(dt);
     }
 
-    // Pickups check
-    this._checkPickups(p);
+    // Pickups check (offline or multiplayer host)
+    if (!this.isMultiplayer || this.mpRole === "host") {
+      this._checkPickups(p);
+    }
 
     // Camera transform + framerate-independent recoil recovery + ADS FOV (1P & 3P)
     this.camRecoilPitch = THREE.MathUtils.lerp(this.camRecoilPitch, 0, dampRec);
@@ -1809,6 +2202,14 @@ export class GameEngine {
           const sp = this._pickBestSpawn();
           b.spawnAt(sp.position, sp.yaw);
           bc.onSpawn();
+          if (this.isMultiplayer && this.mpRole === "host") {
+            this.net?.sendToAll({
+              type: "ev_respawn",
+              id: b.id,
+              pos: [sp.position.x, sp.position.y, sp.position.z],
+              yaw: sp.yaw,
+            });
+          }
         }
         continue;
       }
@@ -1881,7 +2282,8 @@ export class GameEngine {
   }
 
   _checkPickups(combatant) {
-    for (const pk of this.arena.pickups) {
+    for (let pkIdx = 0; pkIdx < this.arena.pickups.length; pkIdx++) {
+      const pk = this.arena.pickups[pkIdx];
       if (!pk.active) continue;
       if (combatant.pos.distanceToSquared(pk.position) > 1.35 * 1.35) continue;
 
@@ -1912,7 +2314,564 @@ export class GameEngine {
           this.sound.playPickup(pk.kind);
           this.ui.flashPickup();
         }
+        if (this.isMultiplayer && this.mpRole === "host") {
+          this.net?.sendToAll({
+            type: "ev_pickup_taken",
+            index: pkIdx,
+            collectorId: combatant.id,
+            kind: pk.kind,
+            hp: combatant.hp,
+            armor: combatant.armor,
+            bleedRate: combatant.bleedRate,
+          });
+        }
       }
+    }
+  }
+
+  _updateRemoteCombatants(dt) {
+    for (const c of this.combatants) {
+      if (!c.isRemote || !c.alive) continue;
+      c.updateRemoteInterpolation(dt);
+
+      if (c.nameSprite && this.player) {
+        const d = c.pos.distanceTo(this.player.pos);
+        if (d < 24) {
+          const camEye = this.camera.position;
+          const headPt = new THREE.Vector3(c.pos.x, c.pos.y + 1.85 - c.getStanceDrop(), c.pos.z);
+          const dir = headPt.sub(camEye);
+          const len = dir.length();
+          dir.divideScalar(Math.max(0.01, len));
+          const wall = this.arena.raycast(camEye, dir, len);
+          c.nameSprite.visible = !wall || wall.distance >= len - 0.25;
+        } else {
+          c.nameSprite.visible = false;
+        }
+      }
+    }
+  }
+
+  _updateHostRemotePlayers(dt) {
+    for (const c of this.combatants) {
+      if (!c.isRemote || !c.isHuman) continue;
+      c.updateTimers(dt);
+
+      if (!c.alive) {
+        c.respawnTimer -= dt;
+        if (c.respawnTimer <= 0) {
+          const sp = this._pickBestSpawn();
+          c.spawnAt(sp.position, sp.yaw);
+          this.net?.sendToAll({
+            type: "ev_respawn",
+            id: c.id,
+            pos: [sp.position.x, sp.position.y, sp.position.z],
+            yaw: sp.yaw,
+          });
+        }
+        continue;
+      }
+
+      this._checkPickups(c);
+
+      if (c.bleedRate > 0 && c.alive) {
+        c.hp = Math.max(0, c.hp - c.bleedRate * dt);
+        c.bleedDripTimer += dt;
+        if (c.bleedDripTimer > 0.28) {
+          c.bleedDripTimer = 0;
+          c._redrawNameplate();
+          const spurtPos = new THREE.Vector3(c.pos.x, c.pos.y + 1.05 - c.getStanceDrop(), c.pos.z);
+          this.ragdolls.spawnBloodBurst(spurtPos, c.vel.clone().multiplyScalar(0.3), 2, false);
+          if (c.grounded && Math.random() < 0.34) {
+            this.ragdolls.spawnBloodDecal(c.pos, 0.36);
+          }
+        }
+        if (c.hp <= 0) {
+          c.alive = false;
+          c.deaths += 1;
+          c.respawnTimer = 3.0;
+          if (c.nameSprite) {
+            c.nameSprite.visible = false;
+            c.nameSprite.parent?.remove(c.nameSprite);
+          }
+          const killer = c.lastAttacker || c;
+          const hitInfo = {
+            point: new THREE.Vector3(c.pos.x, c.pos.y + 1.0 - c.getStanceDrop(), c.pos.z),
+            dir: new THREE.Vector3(0, 0, -1),
+            zone: "chest",
+            dist: 3,
+            headshot: false,
+          };
+          this._handleKill(killer, c, hitInfo, WEAPON_STATS[killer.activeWeapon] || WEAPON_STATS.rifle);
+        }
+      }
+    }
+  }
+
+  _sendLocalState() {
+    const p = this.player;
+    if (!p || !this.net) return;
+    const st = WEAPON_STATS[p.activeWeapon];
+    const reloadProg = p.isReloading && st.reloadTime > 0 ? 1 - p.reloadTimer / st.reloadTime : 0;
+    this.net.sendToHost({
+      type: "c_state",
+      pos: [+p.pos.x.toFixed(3), +p.pos.y.toFixed(3), +p.pos.z.toFixed(3)],
+      vel: [+p.vel.x.toFixed(2), +p.vel.y.toFixed(2), +p.vel.z.toFixed(2)],
+      yaw: +p.yaw.toFixed(3),
+      pitch: +p.pitch.toFixed(3),
+      crouch: +p.crouchAlpha.toFixed(2),
+      grounded: !!p.grounded,
+      sprinting: !!p.isSprinting,
+      weapon: p.activeWeapon,
+      reloading: !!p.isReloading,
+      reloadProg: +reloadProg.toFixed(2),
+    });
+  }
+
+  _sendHostSnapshot() {
+    if (!this.net) return;
+    const list = this.combatants.map((c) => {
+      const st = WEAPON_STATS[c.activeWeapon];
+      const reloadProg = c.isReloading && st.reloadTime > 0 ? 1 - c.reloadTimer / st.reloadTime : 0;
+      return {
+        id: c.id,
+        alive: c.alive,
+        pos: [+c.pos.x.toFixed(3), +c.pos.y.toFixed(3), +c.pos.z.toFixed(3)],
+        vel: [+c.vel.x.toFixed(2), +c.vel.y.toFixed(2), +c.vel.z.toFixed(2)],
+        yaw: +c.yaw.toFixed(3),
+        pitch: +c.pitch.toFixed(3),
+        crouch: +c.crouchAlpha.toFixed(2),
+        grounded: !!c.grounded,
+        sprinting: !!c.isSprinting,
+        weapon: c.activeWeapon,
+        reloading: !!c.isReloading,
+        reloadProg: +reloadProg.toFixed(2),
+        hp: +c.hp.toFixed(1),
+        armor: +c.armor.toFixed(1),
+        bleedRate: +c.bleedRate.toFixed(1),
+        kills: c.kills,
+        deaths: c.deaths,
+        gibs: c.gibs,
+        sp: +c.spawnProtectTimer.toFixed(2),
+      };
+    });
+    const pickupMask = this.arena.pickups.map((pk) => (pk.active ? 1 : 0));
+    this.net.sendToAll({
+      type: "h_state",
+      matchTime: +this.matchTime.toFixed(2),
+      pickupMask,
+      combatants: list,
+    });
+  }
+
+  handleNetworkMessage(fromPeerId, msg) {
+    if (!this.isMultiplayer || !msg || this.state !== "playing") return;
+
+    if (this.mpRole === "host") {
+      const senderMeta = this.net?.players.find((pl) => pl.peerId === fromPeerId);
+      const sender = senderMeta ? this.combatantById.get(senderMeta.id) : null;
+      if (!sender) return;
+
+      if (msg.type === "c_state") {
+        if (!sender.alive) return;
+        sender.applyRemoteSnapshot({
+          pos: msg.pos,
+          vel: msg.vel,
+          yaw: msg.yaw,
+          pitch: msg.pitch,
+          crouch: msg.crouch,
+          grounded: msg.grounded,
+          sprinting: msg.sprinting,
+          weapon: msg.weapon,
+          reloading: msg.reloading,
+          reloadProg: msg.reloadProg,
+        });
+        return;
+      }
+
+      if (msg.type === "c_fire") {
+        if (!sender.alive || !sender.hasRightArm()) return;
+        const st = WEAPON_STATS[msg.weapon];
+        if (!st || st.id === "grenade") return;
+        if (sender.activeWeapon !== st.id) sender.switchWeapon(st.id);
+        if (sender.spawnProtectTimer > 0) sender.spawnProtectTimer = 0;
+
+        this._applyRemoteFireFX(sender, st, msg.muzzle, msg.dir, msg.tracers);
+        this.net?.sendToAllExcept(fromPeerId, {
+          type: "ev_fire",
+          shooterId: sender.id,
+          weapon: st.id,
+          muzzle: msg.muzzle,
+          dir: msg.dir,
+          tracers: msg.tracers,
+        });
+
+        if (Array.isArray(msg.hits) && msg.hits.length > 0) {
+          const victimHits = new Map();
+          const maxDmgCap = st.damage * st.headMult * st.pellets * 1.05;
+          for (const h of msg.hits) {
+            const victim = this.combatantById.get(h.victimId);
+            if (!victim || victim === sender || !victim.alive) continue;
+            const safeDmg = Math.max(0, Math.min(maxDmgCap, Number(h.dmg) || 0));
+            if (safeDmg <= 0) continue;
+            victimHits.set(victim, {
+              dmg: safeDmg,
+              zone: h.zone || "chest",
+              point: new THREE.Vector3(h.point?.[0] ?? victim.pos.x, h.point?.[1] ?? victim.pos.y + 1, h.point?.[2] ?? victim.pos.z),
+              dir: new THREE.Vector3(h.dir?.[0] ?? 0, h.dir?.[1] ?? 0, h.dir?.[2] ?? -1).normalize(),
+              dist: Number(h.dist) || 5,
+              headshot: !!h.headshot,
+            });
+          }
+          if (victimHits.size > 0) {
+            this._applyAuthoritativeHits(sender, st, victimHits);
+          }
+        }
+        return;
+      }
+
+      if (msg.type === "c_grenade") {
+        if (!sender.alive || !sender.hasRightArm()) return;
+        const am = sender.ammo.grenade;
+        if (!am || am.mag <= 0) return;
+        if (sender.spawnProtectTimer > 0) sender.spawnProtectTimer = 0;
+        am.mag -= 1;
+
+        const origin = new THREE.Vector3(msg.origin?.[0] ?? sender.pos.x, msg.origin?.[1] ?? sender.pos.y + 1.4, msg.origin?.[2] ?? sender.pos.z);
+        const dir = new THREE.Vector3(msg.dir?.[0] ?? 0, msg.dir?.[1] ?? 0, msg.dir?.[2] ?? -1).normalize();
+        const throwVel = new THREE.Vector3(msg.vel?.[0] ?? 0, msg.vel?.[1] ?? 0, msg.vel?.[2] ?? 0);
+
+        const distToPlayer = this.player ? sender.pos.distanceTo(this.player.pos) : 30;
+        this.sound.playGrenadePin(Math.max(0, 1.0 - distToPlayer / 30));
+        if (sender.animator) sender.animator.triggerSlash();
+
+        const nearWall = this.arena.raycast(origin, dir, 0.65);
+        const fwdOffset = nearWall ? Math.max(0.10, nearWall.distance - 0.16) : 0.52;
+        const spawnPos = origin.clone().addScaledVector(dir, fwdOffset);
+        spawnPos.y -= 0.06;
+        const gid = this._nextGrenadeId++;
+        this.weaponSystem.spawnGrenade(spawnPos, dir, sender, throwVel, gid);
+
+        this.net?.sendToAll({
+          type: "ev_grenade",
+          gid,
+          throwerId: sender.id,
+          pos: [spawnPos.x, spawnPos.y, spawnPos.z],
+          dir: [dir.x, dir.y, dir.z],
+          vel: [throwVel.x, throwVel.y, throwVel.z],
+        });
+      }
+      return;
+    }
+
+    // Client message handling
+    if (this.mpRole === "client") {
+      if (msg.type === "h_state") {
+        if (typeof msg.matchTime === "number") this.matchTime = msg.matchTime;
+        if (Array.isArray(msg.pickupMask)) {
+          msg.pickupMask.forEach((act, idx) => {
+            const pk = this.arena.pickups[idx];
+            if (pk) pk.active = !!act;
+          });
+        }
+        if (Array.isArray(msg.combatants)) {
+          for (const snap of msg.combatants) {
+            const c = this.combatantById.get(snap.id);
+            if (!c) continue;
+            if (c.isPlayer) {
+              // Sync authoritative vitals & scores for local player without overwriting local movement
+              if (typeof snap.hp === "number") c.hp = snap.hp;
+              if (typeof snap.armor === "number") c.armor = snap.armor;
+              if (typeof snap.bleedRate === "number") c.bleedRate = snap.bleedRate;
+              if (typeof snap.kills === "number") c.kills = snap.kills;
+              if (typeof snap.deaths === "number") c.deaths = snap.deaths;
+              if (typeof snap.gibs === "number") c.gibs = snap.gibs;
+              if (typeof snap.sp === "number") c.spawnProtectTimer = snap.sp;
+            } else {
+              c.applyRemoteSnapshot(snap);
+            }
+          }
+        }
+        return;
+      }
+
+      if (msg.type === "ev_fire") {
+        const shooter = this.combatantById.get(msg.shooterId);
+        const st = WEAPON_STATS[msg.weapon];
+        if (!shooter || !st || shooter.isPlayer) return;
+        if (shooter.activeWeapon !== st.id && shooter.alive && shooter.hasRightArm()) {
+          shooter.switchWeapon(st.id);
+        }
+        this._applyRemoteFireFX(shooter, st, msg.muzzle, msg.dir, msg.tracers);
+        return;
+      }
+
+      if (msg.type === "ev_grenade") {
+        const thrower = this.combatantById.get(msg.throwerId);
+        const pos = new THREE.Vector3(msg.pos[0], msg.pos[1], msg.pos[2]);
+        const dir = new THREE.Vector3(msg.dir[0], msg.dir[1], msg.dir[2]);
+        const vel = new THREE.Vector3(msg.vel[0], msg.vel[1], msg.vel[2]);
+        if (thrower && !thrower.isPlayer) {
+          const distToPlayer = this.player ? thrower.pos.distanceTo(this.player.pos) : 30;
+          this.sound.playGrenadePin(Math.max(0, 1.0 - distToPlayer / 30));
+          if (thrower.animator) thrower.animator.triggerSlash();
+        }
+        this.weaponSystem.spawnGrenade(pos, dir, thrower, vel, msg.gid);
+        return;
+      }
+
+      if (msg.type === "ev_explode") {
+        if (this._explodedGids.has(msg.gid)) return;
+        this._explodedGids.add(msg.gid);
+        this.weaponSystem.removeGrenadeById(msg.gid);
+        const pos = new THREE.Vector3(msg.pos[0], msg.pos[1], msg.pos[2]);
+        this.weaponSystem.spawnExplosion(pos);
+        const distToPlayer = this.player ? pos.distanceTo(this.player.pos) : 30;
+        this.sound.playExplosion(Math.max(0, 1.0 - distToPlayer / 38));
+        if (distToPlayer < 16) {
+          this.camShake = Math.min(0.14, this.camShake + (1 - distToPlayer / 16) * 0.11);
+        }
+        return;
+      }
+
+      if (msg.type === "ev_damage") {
+        const shooter = msg.shooterId ? this.combatantById.get(msg.shooterId) : null;
+        const victim = this.combatantById.get(msg.victimId);
+        if (!victim) return;
+        victim.hp = msg.hp;
+        victim.armor = msg.armor;
+        if (!victim.isPlayer) victim._redrawNameplate();
+        if (victim.animator) victim.animator.triggerFlinch();
+
+        const point = new THREE.Vector3(msg.point[0], msg.point[1], msg.point[2]);
+        const dir = new THREE.Vector3(msg.dir[0], msg.dir[1], msg.dir[2]);
+        this.ragdolls.spawnBloodBurst(point, dir.clone().multiplyScalar(3.4), 6, false);
+
+        if (!msg.isBlast) {
+          const wallBehind = this.arena.raycast(point, dir, 2.4);
+          if (wallBehind && wallBehind.distance < 2.4) {
+            this.ragdolls.spawnWallBloodSplatter(
+              wallBehind.point,
+              wallBehind.normal,
+              msg.weaponId === "shotgun" ? 1.02 : 0.68
+            );
+          }
+        }
+
+        if (victim.isPlayer) {
+          const kb = msg.knockback || 1.5;
+          victim.vel.addScaledVector(dir, kb);
+          this.sound.playHurt();
+          this.camShake = Math.min(0.06, this.camShake + 0.025);
+          const srcPos = msg.isBlast && msg.blastCenter
+            ? new THREE.Vector3(msg.blastCenter[0], msg.blastCenter[1], msg.blastCenter[2])
+            : shooter?.pos || point;
+          this.ui.showDamageDirection(srcPos, this.player.pos, this.player.yaw);
+        }
+
+        if (shooter?.isPlayer && victim !== shooter) {
+          if (msg.weaponId === "knife") {
+            this.sound.playKnifeHit();
+            this.camShake = Math.min(0.06, this.camShake + 0.022);
+          }
+          this.sound.playHitmarker(!!msg.headshot, false);
+          this.ui.showHitmarker(false);
+        }
+        return;
+      }
+
+      if (msg.type === "ev_sever") {
+        const victim = this.combatantById.get(msg.victimId);
+        const shooter = msg.shooterId ? this.combatantById.get(msg.shooterId) : null;
+        if (!victim) return;
+        const point = new THREE.Vector3(msg.point[0], msg.point[1], msg.point[2]);
+        const dir = new THREE.Vector3(msg.dir[0], msg.dir[1], msg.dir[2]);
+        this._severCombatantLimb(victim, msg.zone, point, dir, msg.impulse, shooter, false);
+        victim.bleedRate = msg.bleedRate ?? victim.bleedRate;
+        if (shooter && shooter !== victim && typeof msg.shooterGibs === "number") {
+          shooter.gibs = msg.shooterGibs;
+        }
+        return;
+      }
+
+      if (msg.type === "ev_kill") {
+        const killer = msg.killerId ? this.combatantById.get(msg.killerId) : null;
+        const victim = this.combatantById.get(msg.victimId);
+        if (!victim) return;
+        const st = WEAPON_STATS[msg.weaponId] || WEAPON_STATS.rifle;
+        const isSelfKill = !killer || killer === victim;
+
+        victim.alive = false;
+        victim.hp = 0;
+        victim.respawnTimer = 3.0;
+        victim.deaths = msg.victimDeaths ?? victim.deaths + 1;
+        if (victim.nameSprite) {
+          victim.nameSprite.visible = false;
+          victim.nameSprite.parent?.remove(victim.nameSprite);
+        }
+
+        if (!isSelfKill && killer) {
+          killer.kills = msg.killerKills ?? killer.kills + 1;
+          killer.gibs = msg.killerGibs ?? killer.gibs;
+          if (typeof msg.killerHp === "number") killer.hp = msg.killerHp;
+          if (killer.isPlayer) {
+            this.fovKick = Math.min(4.0, this.fovKick + 1.8);
+            if (this.multiKillTimer > 0) this.multiKillCount += 1;
+            else this.multiKillCount = 1;
+            this.multiKillTimer = 4.5;
+            if (this.multiKillCount >= 2) {
+              this.sound.playKillStreak(this.multiKillCount);
+            }
+            this.sound.playHitmarker(!!msg.headshot, true);
+            this.ui.showHitmarker(true);
+          }
+        }
+
+        const hitPoint = new THREE.Vector3(msg.point[0], msg.point[1], msg.point[2]);
+        const hitDir = new THREE.Vector3(msg.dir[0], msg.dir[1], msg.dir[2]);
+
+        if (victim.charInst) {
+          victim.charInst.root.visible = true;
+          if (msg.dismemberedZone && LIMB_ZONES[msg.dismemberedZone] && !victim.charInst.severedZones.has(msg.dismemberedZone)) {
+            const boneName = LIMB_ZONES[msg.dismemberedZone].rootBone;
+            const limbWorldPos = new THREE.Vector3();
+            const bone = victim.charInst.bones[boneName];
+            if (bone) bone.getWorldPosition(limbWorldPos);
+            else limbWorldPos.copy(hitPoint);
+            if (this.charFactory.severLimbOnSkeleton(victim.charInst, msg.dismemberedZone)) {
+              const launchVel = hitDir.clone().multiplyScalar(st.impulse * 0.65);
+              this.ragdolls.spawnSeveredLimb(victim.charInst, msg.dismemberedZone, limbWorldPos, launchVel);
+              this.sound.playGore(killer?.isPlayer || victim.isPlayer ? 1.0 : 0.5);
+            }
+          }
+          const impulse = hitDir.clone().multiplyScalar(st.impulse);
+          impulse.y += st.id === "shotgun" ? 1.8 : 0.85;
+          const droppedWeapon = victim.hasRightArm() ? this.weaponSystem.createThirdPersonModel(victim.activeWeapon) : null;
+          this.ragdolls.spawnRagdoll(victim.charInst, impulse, msg.zone, victim.vel, droppedWeapon);
+          victim.charInst = null;
+        }
+
+        this.ragdolls.spawnBloodBurst(hitPoint, hitDir.clone().multiplyScalar(3.2), 21, true);
+        this.ragdolls.spawnBloodDecal(new THREE.Vector3(victim.pos.x, victim.pos.y, victim.pos.z), 1.12);
+        this.ui.addKillFeed(killer || victim, victim, st.label, !!msg.headshot, msg.dismemberedZone);
+
+        if (killer?.isPlayer && !isSelfKill) {
+          const tags = [];
+          if (this.multiKillCount === 2) tags.push("DOUBLE KILL");
+          else if (this.multiKillCount === 3) tags.push("TRIPLE KILL");
+          else if (this.multiKillCount >= 4) tags.push("RAMPAGE");
+          if (msg.headshot) tags.push("HEADSHOT");
+          if (msg.dismemberedZone) tags.push("DISMEMBERED");
+          this.ui.showKillBanner(`ELIMINATED ${victim.name}${tags.length ? " • " + tags.join(" • ") : ""}`);
+        }
+
+        if (victim.isPlayer) {
+          this.multiKillCount = 0;
+          this.multiKillTimer = 0;
+          this.sound.stopReload();
+          if (this.isTouchMode) {
+            this.adsDown = false;
+            this.touchCrouch = false;
+            this.mouseDown = false;
+            document.getElementById("btn-mob-fire")?.classList.remove("active");
+          }
+          this.weaponSystem.setActiveViewmodel(this.player.activeWeapon, false);
+          this.ui.showDeathOverlay(isSelfKill ? "YOURSELF" : killer?.name || "ENEMY");
+        }
+        return;
+      }
+
+      if (msg.type === "ev_respawn") {
+        const c = this.combatantById.get(msg.id);
+        if (!c) return;
+        const spPos = new THREE.Vector3(msg.pos[0], msg.pos[1], msg.pos[2]);
+        c.spawnAt(spPos, msg.yaw);
+        if (c.isPlayer) {
+          if (c.charInst) c.charInst.root.visible = this.thirdPerson;
+          this.coyoteTimer = 0;
+          this.jumpBufferTimer = 0;
+          this.wasPlayerGrounded = true;
+          this.landDip = 0;
+          this.tpsCamDist = 2.15;
+          this.tpsAdsAlpha = 0;
+          this.tpsRecoilZ = 0;
+          this.camera.rotation.z = 0;
+          this.weaponSystem.setActiveViewmodel(c.activeWeapon, !this.thirdPerson);
+          this.ui.hideDeathOverlay();
+        }
+        return;
+      }
+
+      if (msg.type === "ev_pickup_taken") {
+        const pk = this.arena.pickups[msg.index];
+        if (pk) pk.active = false;
+        const collector = this.combatantById.get(msg.collectorId);
+        if (collector) {
+          collector.hp = msg.hp ?? collector.hp;
+          collector.armor = msg.armor ?? collector.armor;
+          collector.bleedRate = msg.bleedRate ?? collector.bleedRate;
+          if (!collector.isPlayer) collector._redrawNameplate();
+          if (collector.isPlayer) {
+            if (msg.kind === "heavy_weapon") {
+              collector.ammo.rifle.reserve = WEAPON_STATS.rifle.reserveMax;
+              collector.ammo.shotgun.mag = WEAPON_STATS.shotgun.magSize;
+              collector.ammo.shotgun.reserve = WEAPON_STATS.shotgun.reserveMax;
+              collector.ammo.revolver.reserve = WEAPON_STATS.revolver.reserveMax;
+              collector.ammo.grenade.mag = Math.min(4, (collector.ammo.grenade.mag || 0) + 2);
+            }
+            this.sound.playPickup(msg.kind);
+            this.ui.flashPickup();
+          }
+        }
+        return;
+      }
+
+      if (msg.type === "ev_gameover") {
+        if (Array.isArray(msg.standings)) {
+          for (const row of msg.standings) {
+            const c = this.combatantById.get(row.id);
+            if (c) {
+              c.kills = row.kills;
+              c.deaths = row.deaths;
+              c.gibs = row.gibs;
+            }
+          }
+        }
+        this._endMatch();
+      }
+    }
+  }
+
+  _applyRemoteFireFX(shooter, st, muzzleArr, dirArr, tracers) {
+    const distToPlayer = this.player ? shooter.pos.distanceTo(this.player.pos) : 30;
+    const audioGain = Math.max(0, 1.0 - distToPlayer / 34);
+    if (st.id === "rifle") this.sound.playRifle(audioGain);
+    else if (st.id === "shotgun") this.sound.playShotgun(audioGain);
+    else if (st.id === "revolver") this.sound.playRevolver(audioGain);
+    else this.sound.playKnifeSlash(audioGain);
+
+    if (shooter.animator) {
+      if (st.id === "knife") shooter.animator.triggerSlash();
+      else shooter.animator.triggerFire(st.id === "shotgun" ? 1.0 : st.id === "revolver" ? 0.85 : 0.55);
+    }
+
+    const muzzle = muzzleArr ? new THREE.Vector3(muzzleArr[0], muzzleArr[1], muzzleArr[2]) : shooter.getEyePos();
+    const dir = dirArr ? new THREE.Vector3(dirArr[0], dirArr[1], dirArr[2]) : new THREE.Vector3(0, 0, -1);
+
+    if (st.id !== "knife") {
+      this.weaponSystem.triggerThirdPersonFlash(muzzle, dir, st.id);
+    }
+    if (Array.isArray(tracers)) {
+      tracers.forEach((tr, idx) => {
+        if (tr.end && st.id !== "knife") {
+          const endPt = new THREE.Vector3(tr.end[0], tr.end[1], tr.end[2]);
+          this.weaponSystem.spawnTracer(muzzle, endPt, st.tracerColor);
+          if (tr.wallNormal) {
+            const wn = new THREE.Vector3(tr.wallNormal[0], tr.wallNormal[1], tr.wallNormal[2]);
+            this.weaponSystem.spawnImpactSparks(endPt, wn, st.id === "shotgun" ? 3 : 6);
+            if (idx === 0) this.sound.playImpact(!!tr.isSteel, audioGain * 0.7);
+          }
+        }
+      });
     }
   }
 
@@ -1967,11 +2926,36 @@ export class GameEngine {
         );
       }
     } else if (this.state === "playing" && !this.paused) {
-      this.matchTime = Math.max(0, this.matchTime - dt);
+      if (!this.isMultiplayer || this.mpRole === "host") {
+        this.matchTime = Math.max(0, this.matchTime - dt);
+      }
       this.matchClock += dt;
       this.arena.updatePickups(dt, this.matchClock);
       this._updatePlayer(dt);
-      if (this.state === "playing") this._updateBots(dt);
+
+      if (this.state === "playing") {
+        if (!this.isMultiplayer) {
+          this._updateBots(dt);
+        } else {
+          this._updateRemoteCombatants(dt);
+          if (this.mpRole === "host") {
+            this._updateHostRemotePlayers(dt);
+            this._updateBots(dt);
+            this.netSendTimer += dt;
+            if (this.netSendTimer >= 0.05) {
+              this.netSendTimer = 0;
+              this._sendHostSnapshot();
+            }
+          } else {
+            this.netSendTimer += dt;
+            if (this.netSendTimer >= 0.05) {
+              this.netSendTimer = 0;
+              this._sendLocalState();
+            }
+          }
+        }
+      }
+
       this.ragdolls.update(dt);
       this.weaponSystem.updateFX(
         dt,
@@ -1994,7 +2978,7 @@ export class GameEngine {
           this.thirdPerson
         );
 
-        if (this.matchTime <= 0) {
+        if ((!this.isMultiplayer || this.mpRole === "host") && this.matchTime <= 0) {
           this._endMatch();
         }
       }

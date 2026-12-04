@@ -3,10 +3,13 @@ import { WEAPON_STATS } from "../weapons/WeaponSystem.js";
 import { ProceduralAnimator } from "../characters/ProceduralAnimator.js";
 
 export class Combatant {
-  constructor({ id, name, isPlayer, gender, palette, charFactory, weaponSystem, scene }) {
+  constructor({ id, name, isPlayer, isRemote = false, isHuman = isPlayer, spawnArmor = null, gender, palette, charFactory, weaponSystem, scene }) {
     this.id = id;
     this.name = name;
     this.isPlayer = isPlayer;
+    this.isRemote = !!isRemote;
+    this.isHuman = isHuman;
+    this.spawnArmor = spawnArmor ?? (this.isPlayer ? 75 : 50);
     this.gender = gender;
     this.palette = palette;
     this.charFactory = charFactory;
@@ -17,7 +20,7 @@ export class Combatant {
     this.respawnTimer = 0;
     this.spawnProtectTimer = 0;
     this.hp = 100;
-    this.armor = this.isPlayer ? 75 : 50;
+    this.armor = this.spawnArmor;
     this.kills = 0;
     this.deaths = 0;
     this.gibs = 0;
@@ -37,6 +40,17 @@ export class Combatant {
     this.crouchAlpha = 0;
     this.radius = 0.36;
     this.height = 1.76;
+
+    // Remote network interpolation targets
+    this.netTargetPos = null;
+    this.netTargetVel = new THREE.Vector3();
+    this.netTargetYaw = 0;
+    this.netTargetPitch = 0;
+    this.netTargetCrouch = 0;
+    this.netTargetGrounded = true;
+    this.netTargetSprinting = false;
+    this.netTargetReloading = false;
+    this.netTargetReloadProg = 0;
 
     // Weapon state
     this.activeWeapon = "rifle";
@@ -133,7 +147,7 @@ export class Combatant {
     this.alive = true;
     this.spawnProtectTimer = 1.6;
     this.hp = 100;
-    this.armor = this.isPlayer ? 75 : 50;
+    this.armor = this.spawnArmor;
     this.pos.copy(spawnPos);
     this.vel.set(0, 0, 0);
     this.yaw = yaw;
@@ -149,6 +163,15 @@ export class Combatant {
     this.bleedRate = 0;
     this.bleedDripTimer = 0;
     this.lastAttacker = null;
+    this.netTargetPos = spawnPos.clone();
+    this.netTargetVel.set(0, 0, 0);
+    this.netTargetYaw = yaw;
+    this.netTargetPitch = 0;
+    this.netTargetCrouch = 0;
+    this.netTargetGrounded = true;
+    this.netTargetSprinting = false;
+    this.netTargetReloading = false;
+    this.netTargetReloadProg = 0;
     this.resetAmmo();
 
     this._buildCharacter();
@@ -226,6 +249,91 @@ export class Combatant {
       this.nameSprite.position.y = 2.02 - this.crouchAlpha * 0.45 - this.getStanceDrop();
     }
     this.syncTransform();
+  }
+
+  /**
+   * Applies an authoritative or peer-relayed snapshot to a remote combatant.
+   */
+  applyRemoteSnapshot(snap) {
+    if (!snap) return;
+    if (snap.pos) {
+      if (!this.netTargetPos) {
+        this.netTargetPos = new THREE.Vector3(snap.pos[0], snap.pos[1], snap.pos[2]);
+        this.pos.copy(this.netTargetPos);
+      } else {
+        this.netTargetPos.set(snap.pos[0], snap.pos[1], snap.pos[2]);
+        if (this.pos.distanceToSquared(this.netTargetPos) > 4.5 * 4.5) {
+          this.pos.copy(this.netTargetPos);
+        }
+      }
+    }
+    if (snap.vel) {
+      this.netTargetVel.set(snap.vel[0], snap.vel[1], snap.vel[2]);
+    }
+    if (typeof snap.yaw === "number") this.netTargetYaw = snap.yaw;
+    if (typeof snap.pitch === "number") this.netTargetPitch = snap.pitch;
+    if (typeof snap.crouch === "number") this.netTargetCrouch = snap.crouch;
+    if (typeof snap.grounded === "boolean") this.netTargetGrounded = snap.grounded;
+    if (typeof snap.sprinting === "boolean") this.netTargetSprinting = snap.sprinting;
+    if (typeof snap.reloading === "boolean") this.netTargetReloading = snap.reloading;
+    if (typeof snap.reloadProg === "number") this.netTargetReloadProg = snap.reloadProg;
+
+    if (typeof snap.hp === "number" && snap.hp !== this.hp) {
+      this.hp = snap.hp;
+      if (!this.isPlayer) this._redrawNameplate();
+    }
+    if (typeof snap.armor === "number") this.armor = snap.armor;
+    if (typeof snap.bleedRate === "number") this.bleedRate = snap.bleedRate;
+    if (typeof snap.kills === "number") this.kills = snap.kills;
+    if (typeof snap.deaths === "number") this.deaths = snap.deaths;
+    if (typeof snap.gibs === "number") this.gibs = snap.gibs;
+    if (typeof snap.sp === "number") this.spawnProtectTimer = snap.sp;
+
+    if (snap.weapon && snap.weapon !== this.activeWeapon && this.alive && this.hasRightArm()) {
+      this.switchWeapon(snap.weapon);
+    }
+  }
+
+  /**
+   * Smoothly interpolates remote transform, aim, crouch, and procedural animation.
+   */
+  updateRemoteInterpolation(dt) {
+    if (!this.alive || !this.netTargetPos) return;
+    const posAlpha = 1 - Math.exp(-18 * dt);
+    const rotAlpha = 1 - Math.exp(-20 * dt);
+
+    this.pos.lerp(this.netTargetPos, posAlpha);
+
+    let yawDiff = this.netTargetYaw - this.yaw;
+    while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+    while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+    this.yaw += yawDiff * rotAlpha;
+    this.pitch = THREE.MathUtils.lerp(this.pitch, this.netTargetPitch, rotAlpha);
+    this.crouchAlpha = THREE.MathUtils.lerp(this.crouchAlpha, this.netTargetCrouch, posAlpha);
+    this.isCrouching = this.crouchAlpha > 0.35;
+    this.height = Math.max(0.75, THREE.MathUtils.lerp(1.76, 1.14, this.crouchAlpha) - this.getStanceDrop());
+
+    this.vel.copy(this.netTargetVel);
+    this.grounded = this.netTargetGrounded;
+    this.isSprinting = this.netTargetSprinting;
+    this.isReloading = this.netTargetReloading;
+
+    if (this.charInst && this.animator) {
+      this.animator.update(dt, {
+        vel: this.vel,
+        yaw: this.yaw,
+        grounded: this.grounded,
+        aimPitch: this.pitch,
+        weaponType: this.activeWeapon,
+        isReloading: this.isReloading,
+        reloadProg: this.netTargetReloadProg,
+        crouchAlpha: this.crouchAlpha,
+      });
+      if (this.nameSprite) {
+        this.nameSprite.position.y = 2.02 - this.crouchAlpha * 0.45 - this.getStanceDrop();
+      }
+      this.syncTransform();
+    }
   }
 
   getEyePos(out = new THREE.Vector3()) {

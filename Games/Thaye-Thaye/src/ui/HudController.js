@@ -15,7 +15,16 @@ export class HudController {
     this.gameoverOverlay = document.getElementById("gameover-overlay");
     this.hud = document.getElementById("hud");
     this.btnDeploy = document.getElementById("btn-deploy");
-    this.btnQuickDeploy = document.getElementById("btn-quick-deploy");
+    this.btnNavPlay = document.getElementById("btn-nav-play");
+    this.btnNavMp = document.getElementById("btn-nav-mp");
+
+    this.modeEl = document.querySelector(".hud-mode");
+    this.sbStatusEl = document.getElementById("sb-status");
+    this.pauseTitleEl = document.querySelector(".pause-title");
+    this.btnQuitMenu = document.getElementById("btn-quit-menu");
+    this.btnPlayAgain = document.getElementById("btn-play-again");
+    this.btnMpBackLobby = document.getElementById("btn-mp-back-lobby");
+    this.btnChangeChar = document.getElementById("btn-change-char");
 
     this.timerEl = document.getElementById("hud-timer");
     this.scoreLimitEl = document.getElementById("hud-score-limit");
@@ -74,14 +83,17 @@ export class HudController {
       this.btnDeploy.disabled = false;
       this.btnDeploy.textContent = "DEPLOY";
     }
-    if (this.btnQuickDeploy) {
-      this.btnQuickDeploy.disabled = false;
-      const lbl = this.btnQuickDeploy.querySelector(".nav-label");
-      if (lbl) lbl.textContent = "QUICK DEPLOY";
+    if (this.btnNavPlay) {
+      this.btnNavPlay.disabled = false;
+      const lbl = this.btnNavPlay.querySelector(".nav-label");
+      if (lbl) lbl.textContent = "PLAY SOLO";
+    }
+    if (this.btnNavMp) {
+      this.btnNavMp.disabled = false;
     }
   }
 
-  showMatchHUD(scoreLimit) {
+  showMatchHUD(scoreLimit, mpInfo = null) {
     clearTimeout(this.bannerTimer);
     clearTimeout(this.hitmarkerTimer);
     this._lastMiniHtml = "";
@@ -97,6 +109,25 @@ export class HudController {
     this.hud.classList.remove("hidden");
     this.scoreLimitEl.textContent = String(scoreLimit);
     this.killFeedEl.innerHTML = "";
+
+    if (mpInfo?.isMultiplayer) {
+      const total = (mpInfo.humanCount || 0) + (mpInfo.botCount || 0);
+      if (this.modeEl) {
+        this.modeEl.textContent = mpInfo.botCount > 0
+          ? `ONLINE • ${mpInfo.humanCount}P + ${mpInfo.botCount}B`
+          : `ONLINE • ${mpInfo.humanCount}P`;
+      }
+      if (this.sbStatusEl) {
+        this.sbStatusEl.textContent = `ONLINE — ${total} COMBATANTS`;
+      }
+      if (this.pauseTitleEl) this.pauseTitleEl.textContent = "MATCH MENU (LIVE)";
+      if (this.btnQuitMenu) this.btnQuitMenu.textContent = "LEAVE MATCH";
+    } else {
+      if (this.modeEl) this.modeEl.textContent = "SOLO FFA";
+      if (this.sbStatusEl) this.sbStatusEl.textContent = "5 COMBATANTS";
+      if (this.pauseTitleEl) this.pauseTitleEl.textContent = "PAUSED";
+      if (this.btnQuitMenu) this.btnQuitMenu.textContent = "MAIN MENU";
+    }
   }
 
   showMenu() {
@@ -182,10 +213,11 @@ export class HudController {
       <span style="color:${vColor}">${victim.name}</span>
     `;
     this.killFeedEl.prepend(item);
-    while (this.killFeedEl.children.length > 5) {
+    const maxItems = this.isTouchMode ? 2 : 4;
+    while (this.killFeedEl.children.length > maxItems) {
       this.killFeedEl.lastChild.remove();
     }
-    setTimeout(() => item.remove(), 5500);
+    setTimeout(() => item.remove(), 4500);
   }
 
   showDeathOverlay(killerName) {
@@ -222,7 +254,7 @@ export class HudController {
       .join("");
   }
 
-  showGameOver(combatants) {
+  showGameOver(combatants, mpMeta = null) {
     this.hud.classList.add("hidden");
     this.deathOverlay.classList.add("hidden");
     this.scoreboard.classList.add("hidden");
@@ -254,6 +286,30 @@ export class HudController {
     `
       )
       .join("");
+
+    if (mpMeta?.isMultiplayer) {
+      if (mpMeta.isHost) {
+        if (this.btnPlayAgain) {
+          this.btnPlayAgain.disabled = false;
+          this.btnPlayAgain.textContent = "PLAY AGAIN";
+        }
+        this.btnMpBackLobby?.classList.remove("hidden");
+      } else {
+        if (this.btnPlayAgain) {
+          this.btnPlayAgain.disabled = true;
+          this.btnPlayAgain.textContent = "WAITING FOR HOST...";
+        }
+        this.btnMpBackLobby?.classList.add("hidden");
+      }
+      if (this.btnChangeChar) this.btnChangeChar.textContent = "LEAVE ROOM";
+    } else {
+      if (this.btnPlayAgain) {
+        this.btnPlayAgain.disabled = false;
+        this.btnPlayAgain.textContent = "PLAY AGAIN";
+      }
+      this.btnMpBackLobby?.classList.add("hidden");
+      if (this.btnChangeChar) this.btnChangeChar.textContent = "MAIN MENU";
+    }
   }
 
   updateHUD(player, combatants, matchTime, isADS, grenades = [], recoilPitch = 0, isThirdPerson = false) {
@@ -301,7 +357,7 @@ export class HudController {
       const bothLegsLost = player.hasBothLegsSevered();
       const crippled = player.isLegCrippled();
       const crouched = !crippled && (player.isCrouching || player.crouchAlpha > 0.35);
-      this.stancePill.textContent = bothLegsLost
+      const stanceText = bothLegsLost
         ? "DOWNED"
         : crippled
           ? "CRIPPLED"
@@ -310,6 +366,8 @@ export class HudController {
             : player.isSprinting
               ? "SPRINT"
               : "STAND";
+      this.stancePill.textContent = stanceText;
+      this.stancePill.classList.toggle("hidden", stanceText === "STAND");
       this.stancePill.classList.toggle("crouched", crouched);
       this.stancePill.classList.toggle("sprinting", !crouched && !crippled && player.isSprinting);
       this.stancePill.classList.toggle("crippled", crippled);
@@ -326,7 +384,7 @@ export class HudController {
     if (this.isTouchMode) {
       const nadeCount = player.ammo.grenade?.mag ?? 0;
       if (this.mobCamBtn) {
-        this.mobCamBtn.textContent = isThirdPerson ? "3P VIEW" : "1P VIEW";
+        this.mobCamBtn.textContent = isThirdPerson ? "3P" : "1P";
         this.mobCamBtn.classList.toggle("active", isThirdPerson);
       }
       if (this.mobAdsBtn) {

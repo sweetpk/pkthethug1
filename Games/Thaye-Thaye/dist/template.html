@@ -6,8 +6,8 @@
     <title>Thaye-Thaye // Tactical Arena FPS</title>
     <link rel="icon" type="image/png" href="./assets/PK-Logo-Light-Da-0JOHX.png">
     <link rel="apple-touch-icon" href="./assets/PK-Logo-Light-Da-0JOHX.png">
-    <script type="module" crossorigin src="./assets/template-C-YWawoJ.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/template-C1AH-TEr.css">
+    <script type="module" crossorigin src="./assets/template-B9TPdgS3.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/template-DuaOmV9X.css">
   </head>
   <body>
     <!-- Mobile Portrait Orientation Gate (Touch-Only Devices in Portrait) -->
@@ -42,7 +42,7 @@
       <!-- Top Center: Match Timer & Score Leader -->
       <div class="hud-top-bar">
         <div class="hud-match-card">
-          <div class="hud-mode">5P FFA DEATHMATCH</div>
+          <div class="hud-mode">SOLO FFA</div>
           <div class="hud-timer" id="hud-timer">05:00</div>
           <div class="hud-target">FIRST TO <span id="hud-score-limit">20</span></div>
         </div>
@@ -87,9 +87,9 @@
           <div class="vital-row">
             <span class="vital-tag armor-tag">ARMOR</span>
             <div class="vital-bar-bg">
-              <div id="armor-bar" class="vital-bar armor-bar" style="width: 50%"></div>
+              <div id="armor-bar" class="vital-bar armor-bar" style="width: 75%"></div>
             </div>
-            <span id="armor-val" class="vital-num">50</span>
+            <span id="armor-val" class="vital-num">75</span>
           </div>
           <div class="vital-row">
             <span class="vital-tag hp-tag">HEALTH</span>
@@ -122,7 +122,7 @@
           </div>
           <div class="w-slot" data-weapon="grenade">
             <span class="w-key">5</span>
-            <span class="w-name">M69 FRAG <b id="hud-nade-count" class="nade-pill">3</b></span>
+            <span class="w-name">FRAG <b id="hud-nade-count" class="nade-pill">3</b></span>
           </div>
         </div>
         <div class="ammo-readout" id="ammo-readout">
@@ -136,9 +136,9 @@
       <div id="mobile-touch-layer" class="mobile-touch-layer" aria-label="Touch Combat Controls">
         <!-- Top-Left Utility Pills -->
         <div class="mob-util-bar">
-          <button type="button" id="btn-mob-pause" class="mob-util-btn" aria-label="Pause Match">⏸ PAUSE</button>
-          <button type="button" id="btn-mob-score" class="mob-util-btn" aria-label="Toggle Scoreboard">📊 SCORE</button>
-          <button type="button" id="btn-mob-cam" class="mob-util-btn" aria-label="Toggle Camera View">1P / 3P</button>
+          <button type="button" id="btn-mob-pause" class="mob-util-btn" aria-label="Pause Match">❚❚</button>
+          <button type="button" id="btn-mob-score" class="mob-util-btn" aria-label="Toggle Scoreboard">SCORE</button>
+          <button type="button" id="btn-mob-cam" class="mob-util-btn" aria-label="Toggle Camera View">1P</button>
         </div>
 
         <!-- Left Half: Virtual Movement Thumbstick (with outer-rim Auto-Sprint) -->
@@ -160,23 +160,23 @@
             <span class="mob-btn-lbl">FIRE</span>
           </button>
           <button type="button" id="btn-mob-ads" class="mob-btn mob-btn-ads" aria-label="Aim Down Sights">
-            <span class="mob-btn-icon">🎯</span>
+            <span class="mob-btn-icon">◎</span>
             <span class="mob-btn-lbl">ADS</span>
           </button>
           <button type="button" id="btn-mob-jump" class="mob-btn mob-btn-jump" aria-label="Jump">
-            <span class="mob-btn-icon">⏫</span>
+            <span class="mob-btn-icon">▲</span>
             <span class="mob-btn-lbl">JUMP</span>
           </button>
           <button type="button" id="btn-mob-crouch" class="mob-btn mob-btn-crouch" aria-label="Crouch">
-            <span class="mob-btn-icon">⏬</span>
+            <span class="mob-btn-icon">▼</span>
             <span class="mob-btn-lbl">CROUCH</span>
           </button>
           <button type="button" id="btn-mob-reload" class="mob-btn mob-btn-reload" aria-label="Reload Weapon">
-            <span class="mob-btn-icon">🔄</span>
+            <span class="mob-btn-icon">↻</span>
             <span class="mob-btn-lbl">RELOAD</span>
           </button>
           <button type="button" id="btn-mob-frag" class="mob-btn mob-btn-frag" aria-label="Throw Frag Grenade">
-            <span class="mob-btn-icon">💣</span>
+            <span class="mob-btn-icon">●</span>
             <span class="mob-btn-lbl">FRAG</span>
             <b id="mob-frag-count" class="mob-frag-badge">3</b>
           </button>
@@ -192,14 +192,10 @@
           <button type="button" id="btn-quit-menu" class="pause-btn">MAIN MENU</button>
         </div>
         <div class="pause-keys">
-          <span><b>WASD</b> Move</span>
-          <span><b>C</b> Crouch</span>
-          <span><b>SPACE</b> Jump</span>
-          <span><b>SHIFT</b> Sprint</span>
-          <span><b>V</b> 1P / 3P View</span>
-          <span><b>G</b> Quick Frag</span>
-          <span><b>1-5</b> Arsenal</span>
+          <span><b>V</b> 1P/3P</span>
+          <span><b>G</b> Frag</span>
           <span><b>R</b> Reload</span>
+          <span><b>TAB</b> Score</span>
           <span><b>F</b> Fullscreen</span>
         </div>
       </div>
@@ -218,8 +214,8 @@
     <div id="scoreboard" class="scoreboard hidden">
       <div class="sb-panel">
         <div class="sb-header">
-          <h2>THAYE-THAYE // SCOREBOARD</h2>
-          <span id="sb-status">FREE FOR ALL — 5 COMBATANTS</span>
+          <h2>SCOREBOARD</h2>
+          <span id="sb-status">5 COMBATANTS</span>
         </div>
         <table class="sb-table">
           <thead>
@@ -253,13 +249,13 @@
         <!-- STAGE 1: CLEAN HOME NAVIGATION RAIL -->
         <section class="menu-stage active" id="stage-home" data-stage="home">
           <nav class="home-nav">
-            <button type="button" id="btn-nav-play" class="nav-item primary">
-              <span class="nav-label">PLAY MATCH</span>
+            <button type="button" id="btn-nav-play" class="nav-item primary" disabled>
+              <span class="nav-label">LOADING...</span>
               <span class="nav-arrow">→</span>
             </button>
-            <button type="button" id="btn-quick-deploy" class="nav-item accent" disabled>
-              <span class="nav-label">LOADING ASSETS...</span>
-              <span class="nav-arrow">▸</span>
+            <button type="button" id="btn-nav-mp" class="nav-item mp-nav" disabled>
+              <span class="nav-label">MULTIPLAYER</span>
+              <span class="nav-arrow">→</span>
             </button>
             <button type="button" id="btn-nav-arsenal" class="nav-item">
               <span class="nav-label">ARSENAL</span>
@@ -273,10 +269,6 @@
               <span class="nav-label">CONTROLS</span>
               <span class="nav-arrow">→</span>
             </button>
-            <a href="../../games.html" id="btn-back-arcade" class="nav-item exit-arcade">
-              <span class="nav-label">BACK TO ARCADE</span>
-              <span class="nav-arrow">←</span>
-            </a>
           </nav>
         </section>
 
@@ -309,6 +301,91 @@
             </div>
 
             <button id="btn-deploy" class="deploy-btn" disabled>LOADING ASSETS...</button>
+          </div>
+        </section>
+
+        <!-- STAGE 2B: MULTIPLAYER HUB & LOBBY (P2P WebRTC) -->
+        <section class="menu-stage" id="stage-mp" data-stage="mp">
+          <div class="stage-card mp-card">
+            <div class="stage-head">
+              <button type="button" class="back-btn" id="btn-mp-back">← BACK</button>
+              <span class="stage-title">MULTIPLAYER</span>
+            </div>
+
+            <!-- Sub-view A: Create or Join Room -->
+            <div id="mp-hub">
+              <div class="menu-section">
+                <label class="menu-label" for="mp-name">CALLSIGN</label>
+                <input id="mp-name" class="mp-input" type="text" maxlength="12" placeholder="OPERATIVE" autocomplete="off" spellcheck="false" />
+              </div>
+
+              <div class="menu-section">
+                <button type="button" id="btn-mp-host" class="deploy-btn mp-host-btn">HOST ROOM</button>
+              </div>
+
+              <div class="mp-divider"><span>OR JOIN WITH CODE</span></div>
+
+              <div class="mp-join-row">
+                <input id="mp-join-code" class="mp-input mp-code-input" type="text" maxlength="11" placeholder="ROOM CODE (E.G. ABC23)" autocomplete="off" spellcheck="false" />
+                <button type="button" id="btn-mp-join" class="mp-join-btn">JOIN</button>
+              </div>
+
+              <div id="mp-status" class="mp-status hidden"></div>
+            </div>
+
+            <!-- Sub-view B: Room Lobby -->
+            <div id="mp-lobby" class="hidden">
+              <div class="mp-room-banner">
+                <div>
+                  <div class="mp-room-kicker">ROOM CODE</div>
+                  <div id="mp-room-code" class="mp-room-code">THAYE-XXXXX</div>
+                </div>
+                <div class="mp-copy-btns">
+                  <button type="button" id="btn-mp-copy-code" class="mp-mini-btn">COPY CODE</button>
+                  <button type="button" id="btn-mp-copy-link" class="mp-mini-btn">COPY LINK</button>
+                </div>
+              </div>
+
+              <div class="menu-section">
+                <div class="menu-label">
+                  <span id="mp-roster-count">PLAYERS (1 / 5)</span>
+                  <span id="mp-role-tag">HOST</span>
+                </div>
+                <div id="mp-roster" class="mp-roster"></div>
+              </div>
+
+              <div class="menu-section">
+                <label class="menu-label">SCORE LIMIT</label>
+                <div class="seg-group" id="mp-score-group">
+                  <button type="button" class="seg-btn" data-value="15">15 KILLS</button>
+                  <button type="button" class="seg-btn active" data-value="20">20 KILLS</button>
+                  <button type="button" class="seg-btn" data-value="30">30 KILLS</button>
+                </div>
+              </div>
+
+              <div class="menu-section">
+                <label class="menu-label">BOT BACKFILL</label>
+                <div class="seg-group mp-two-col" id="mp-bots-group">
+                  <button type="button" class="seg-btn active" data-value="false">OFF</button>
+                  <button type="button" class="seg-btn" data-value="true">FILL TO 5</button>
+                </div>
+              </div>
+
+              <div class="menu-section hidden" id="mp-diff-wrap">
+                <label class="menu-label">BOT DIFFICULTY</label>
+                <div class="seg-group" id="mp-diff-group">
+                  <button type="button" class="seg-btn" data-value="normal">CASUAL</button>
+                  <button type="button" class="seg-btn active" data-value="hard">VETERAN</button>
+                  <button type="button" class="seg-btn" data-value="nightmare">APEX</button>
+                </div>
+              </div>
+
+              <div id="mp-lobby-status" class="mp-status hidden"></div>
+
+              <button type="button" id="btn-mp-start" class="deploy-btn" disabled>NEED 2+ PLAYERS</button>
+              <div id="mp-wait-msg" class="mp-wait-msg hidden">WAITING FOR HOST TO START MATCH...</div>
+              <button type="button" id="btn-mp-leave" class="secondary-btn">LEAVE ROOM</button>
+            </div>
           </div>
         </section>
 
@@ -408,6 +485,7 @@
         <div id="go-standings" class="go-standings"></div>
         <div class="go-actions">
           <button id="btn-play-again" class="deploy-btn">PLAY AGAIN</button>
+          <button id="btn-mp-back-lobby" class="secondary-btn hidden">BACK TO LOBBY</button>
           <button id="btn-change-char" class="secondary-btn">MAIN MENU</button>
         </div>
       </div>
