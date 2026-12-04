@@ -2570,7 +2570,11 @@ export class GameEngine {
         if (Array.isArray(msg.pickupMask)) {
           msg.pickupMask.forEach((act, idx) => {
             const pk = this.arena.pickups[idx];
-            if (pk) pk.active = !!act;
+            if (pk) {
+              pk.active = !!act;
+              pk.group.visible = pk.active;
+              pk.respawnTimer = pk.active ? 0 : pk.cooldown;
+            }
           });
         }
         if (Array.isArray(msg.combatants)) {
@@ -2803,7 +2807,11 @@ export class GameEngine {
 
       if (msg.type === "ev_pickup_taken") {
         const pk = this.arena.pickups[msg.index];
-        if (pk) pk.active = false;
+        if (pk) {
+          pk.active = false;
+          pk.group.visible = false;
+          pk.respawnTimer = pk.cooldown;
+        }
         const collector = this.combatantById.get(msg.collectorId);
         if (collector) {
           collector.hp = msg.hp ?? collector.hp;
@@ -2930,7 +2938,7 @@ export class GameEngine {
         this.matchTime = Math.max(0, this.matchTime - dt);
       }
       this.matchClock += dt;
-      this.arena.updatePickups(dt, this.matchClock);
+      this.arena.updatePickups(dt, this.matchClock, !this.isMultiplayer || this.mpRole === "host");
       this._updatePlayer(dt);
 
       if (this.state === "playing") {

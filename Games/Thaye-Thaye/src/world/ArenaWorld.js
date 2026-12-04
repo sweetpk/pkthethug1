@@ -493,7 +493,7 @@ export class ArenaWorld {
     }
   }
 
-  updatePickups(dt, time) {
+  updatePickups(dt, time, tickRespawns = true) {
     if (this.skyMat) {
       this.skyMat.uniforms.uTime.value = time;
     }
@@ -508,9 +508,11 @@ export class ArenaWorld {
         pk.group.position.y = pk.baseY + Math.sin(time * 2.8 + pk.position.x) * 0.1;
       } else {
         pk.group.visible = false;
-        pk.respawnTimer -= dt;
-        if (pk.respawnTimer <= 0) {
-          pk.active = true;
+        if (tickRespawns) {
+          pk.respawnTimer -= dt;
+          if (pk.respawnTimer <= 0) {
+            pk.active = true;
+          }
         }
       }
     }

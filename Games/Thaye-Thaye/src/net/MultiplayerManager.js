@@ -164,7 +164,7 @@ export class MultiplayerManager {
           ];
 
           this._startHeartbeat();
-          this._emitStatus(`Room THAYE-${code} ready. Waiting for players...`, false);
+          this._emitStatus(`Room ${code} ready. Waiting for players...`, false);
           this._emitLobby();
           resolve(code);
         });
@@ -307,20 +307,22 @@ export class MultiplayerManager {
     conn.on("error", handleClientDrop);
   }
 
-  joinRoom(rawCode, playerName) {
+  joinRoom(rawCode, playerName, { fromInvite = false } = {}) {
     const code = normalizeRoomCode(rawCode);
     if (code.length < 4 || code.length > 8) {
-      const msg = "Enter a valid room code (e.g. ABC23).";
+      const msg = fromInvite
+        ? "This invite link is no longer active."
+        : "Enter a valid 5-character room code.";
       this._emitError(msg);
       return Promise.reject(new Error(msg));
     }
 
     this.disconnect();
     this._intentionalClose = false;
-    this.localName = sanitizeCallsign(playerName, "OPERATIVE");
+    this.localName = sanitizeCallsign(playerName, "PLAYER");
 
     return new Promise((resolve, reject) => {
-      this._emitStatus(`Connecting to THAYE-${code}...`, false);
+      this._emitStatus(`Connecting to room ${code}...`, false);
       const peer = new Peer(PEER_CONFIG);
       this.peer = peer;
 
@@ -334,8 +336,12 @@ export class MultiplayerManager {
         reject(new Error(msg));
       };
 
+      const unavailableMsg = fromInvite
+        ? "This invite link is no longer active."
+        : `Room ${code} is not active or could not be found.`;
+
       this._pendingJoinTimer = setTimeout(() => {
-        failJoin("Connection timed out. Check the room code or network firewall.");
+        failJoin(fromInvite ? "This invite link is no longer active." : "Connection timed out. Check the room code or network.");
       }, 12000);
 
       peer.on("open", () => {
@@ -369,7 +375,7 @@ export class MultiplayerManager {
             this.players = Array.isArray(msg.players) ? msg.players : [];
             this.settings = msg.settings || this.settings;
             this.inMatch = false;
-            this._emitStatus(`Connected to THAYE-${this.roomCode}`, false);
+            this._emitStatus(`Connected to room ${this.roomCode}`, false);
             this._emitLobby();
             resolve(this.roomCode);
             return;
@@ -415,7 +421,7 @@ export class MultiplayerManager {
 
         const handleHostDrop = () => {
           if (!settled) {
-            failJoin("Room not found or host disconnected.");
+            failJoin(unavailableMsg);
             return;
           }
           if (this._intentionalClose) return;
@@ -432,7 +438,7 @@ export class MultiplayerManager {
         if (!settled) {
           const msg =
             err?.type === "peer-unavailable"
-              ? `Room THAYE-${code} not found.`
+              ? unavailableMsg
               : `Connection error: ${err?.message || err?.type || "Failed"}`;
           failJoin(msg);
         }

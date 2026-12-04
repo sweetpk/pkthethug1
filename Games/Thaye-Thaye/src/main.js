@@ -331,7 +331,7 @@ async function bootGame(touchMode = false) {
 
   const savedName = localStorage.getItem("thaye_mp_name");
   if (mpNameInput) {
-    mpNameInput.value = savedName || `OP-${Math.floor(100 + Math.random() * 900)}`;
+    mpNameInput.value = savedName || `PLAYER-${Math.floor(10 + Math.random() * 90)}`;
     mpNameInput.addEventListener("input", () => {
       localStorage.setItem("thaye_mp_name", mpNameInput.value.trim().toUpperCase().slice(0, 12));
     });
@@ -378,7 +378,7 @@ async function bootGame(touchMode = false) {
     showMpLobbyView();
 
     const isHost = lobby.role === "host";
-    if (mpRoomCodeEl) mpRoomCodeEl.textContent = `THAYE-${lobby.roomCode}`;
+    if (mpRoomCodeEl) mpRoomCodeEl.textContent = lobby.roomCode;
     if (mpRoleTagEl) mpRoleTagEl.textContent = isHost ? "HOST" : "CLIENT";
     if (mpRosterCountEl) mpRosterCountEl.textContent = `PLAYERS (${lobby.players.length} / 5)`;
 
@@ -610,9 +610,14 @@ async function bootGame(touchMode = false) {
     setMpStatus("", false, "hub");
   });
 
+  let autoJoinCancelled = false;
+
   document.getElementById("btn-mp-back")?.addEventListener("click", () => {
-    if (net.role !== "none") {
+    autoJoinCancelled = true;
+    if (net.role !== "none" || net.peer) {
       net.disconnect();
+      showMpHubView();
+    } else {
       showMpHubView();
     }
     goToMenuStage("home");
@@ -625,13 +630,18 @@ async function bootGame(touchMode = false) {
     returnToMainMenu({ keepRoom: true });
   });
 
-  // Auto-open Multiplayer stage if launched via ?room=XXXXX invite URL
+  // Auto-join directly into lobby when launched via ?room=XXXXX invite URL
   const urlParams = new URLSearchParams(window.location.search);
   const inviteCode = normalizeRoomCode(urlParams.get("room"));
   if (inviteCode && mpJoinCodeInput) {
     mpJoinCodeInput.value = inviteCode;
     goToMenuStage("mp");
-    setMpStatus(`Invite ready for THAYE-${inviteCode}. Click JOIN when loaded.`, false, "hub");
+    if (btnMpHost) btnMpHost.disabled = true;
+    if (btnMpJoin) {
+      btnMpJoin.disabled = true;
+      btnMpJoin.textContent = "JOINING...";
+    }
+    setMpStatus(`Joining room ${inviteCode}...`, false, "hub");
   }
 
   document.getElementById("btn-deploy").addEventListener("click", launchMatch);
@@ -648,9 +658,16 @@ async function bootGame(touchMode = false) {
   });
   document.getElementById("btn-quit-menu")?.addEventListener("click", () => returnToMainMenu());
 
-  engine.init().catch((err) => {
-    console.error("Failed to initialize game:", err);
-    const btn = document.getElementById("btn-deploy");
-    if (btn) btn.textContent = "ERROR LOADING ASSETS (CHECK CONSOLE)";
-  });
+  engine
+    .init()
+    .then(() => {
+      if (inviteCode && !autoJoinCancelled) {
+        net.joinRoom(inviteCode, mpNameInput?.value, { fromInvite: true }).catch(() => {});
+      }
+    })
+    .catch((err) => {
+      console.error("Failed to initialize game:", err);
+      const btn = document.getElementById("btn-deploy");
+      if (btn) btn.textContent = "ERROR LOADING ASSETS (CHECK CONSOLE)";
+    });
 }
