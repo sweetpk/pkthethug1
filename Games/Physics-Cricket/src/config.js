@@ -186,6 +186,11 @@ export const CONFIG = {
     wickets: 10,
     deadBallTimeout: 8.5,
     resultPause: 1.25
+  },
+
+  audio: {
+    muted: false,
+    volume: 0.9
   }
 };
 
@@ -200,17 +205,24 @@ export function loadUserSettings() {
       if (typeof s[k] === 'number' && isFinite(s[k])) CONFIG.control[k] = s[k];
     }
     if (typeof s.showJoystick === 'string') CONFIG.control.showJoystick = s.showJoystick;
+    if (typeof s.muted === 'boolean') CONFIG.audio.muted = s.muted;
+    if (typeof s.volume === 'number' && isFinite(s.volume)) {
+      CONFIG.audio.volume = Math.max(0, Math.min(1, s.volume));
+    }
   } catch { /* ignore */ }
 }
 
 export function saveUserSettings() {
   try {
     const c = CONFIG.control;
+    const a = CONFIG.audio;
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
       mouseSensitivity: c.mouseSensitivity,
       joystickSensitivity: c.joystickSensitivity,
       responsiveness: c.responsiveness,
-      showJoystick: c.showJoystick
+      showJoystick: c.showJoystick,
+      muted: Boolean(a.muted),
+      volume: Math.max(0, Math.min(1, Number(a.volume) || 0))
     }));
   } catch { /* ignore */ }
 }

@@ -56,6 +56,8 @@ const planner = new DeliveryPlanner();
 const judge = new DeliveryJudge();
 const input = new Input(canvas, $('joystick'), $('knob'));
 const audio = new AudioEngine();
+audio.setVolume(CONFIG.audio.volume);
+audio.setMuted(CONFIG.audio.muted);
 
 // ============================================================ game state
 const G = {
@@ -659,9 +661,12 @@ function showModeSelect(viewName = 'mode') {
 
 function openMenuSettings() {
   syncSettingsUI();
-  if ($('pauseBadge')) $('pauseBadge').textContent = 'GAME SETTINGS';
+  if ($('pauseBadge')) $('pauseBadge').textContent = 'SETTINGS';
+  if ($('pauseTitle')) $('pauseTitle').textContent = 'Game Settings';
+  if ($('pauseMatchStatus')) $('pauseMatchStatus').classList.add('hidden');
   if ($('pauseMatchActions')) $('pauseMatchActions').classList.add('hidden');
   if ($('menuSettingsActions')) $('menuSettingsActions').classList.remove('hidden');
+  if ($('pauseFooter')) $('pauseFooter').classList.add('hidden');
   $('startScreen').classList.add('hidden');
   $('pauseScreen').classList.remove('hidden');
 }
@@ -680,8 +685,21 @@ function pause() {
   syncSettingsUI();
   updateJoystickVisibility();
   if ($('pauseBadge')) $('pauseBadge').textContent = 'MATCH PAUSED';
+  if ($('pauseTitle')) $('pauseTitle').textContent = 'Pause Menu';
+  if ($('pauseMatchStatus')) {
+    const status = evaluateMatchStatus(G);
+    if ($('pauseStatusScore')) $('pauseStatusScore').textContent = `${G.runs}/${G.wickets}`;
+    if ($('pauseStatusOvers')) $('pauseStatusOvers').textContent = `${oversText(G.balls)}/${G.totalOvers} OV`;
+    if ($('pauseStatusChase')) {
+      $('pauseStatusChase').textContent = status.outcome === 'won'
+        ? 'TARGET CHASED!'
+        : `Need ${status.runsNeeded} off ${status.ballsRemaining}b`;
+    }
+    $('pauseMatchStatus').classList.remove('hidden');
+  }
   if ($('pauseMatchActions')) $('pauseMatchActions').classList.remove('hidden');
   if ($('menuSettingsActions')) $('menuSettingsActions').classList.add('hidden');
+  if ($('pauseFooter')) $('pauseFooter').classList.remove('hidden');
   $('pauseScreen').classList.remove('hidden');
 }
 
@@ -743,12 +761,64 @@ if ($('continueOverBtn')) $('continueOverBtn').addEventListener('click', continu
 if ($('changeModeBreakBtn')) $('changeModeBreakBtn').addEventListener('click', () => showModeSelect('mode'));
 $('resumeBtn').addEventListener('click', resume);
 $('pauseBtn').addEventListener('click', (e) => { e.stopPropagation(); pause(); });
+function syncAudioUI() {
+  const enabled = audio.enabled;
+  const volPct = Math.round(audio.volume * 100);
+  if ($('soundBtn')) {
+    $('soundBtn').textContent = enabled ? '🔊' : '🔇';
+    $('soundBtn').setAttribute('title', enabled ? 'Mute Sound (M)' : 'Unmute Sound (M)');
+    $('soundBtn').setAttribute('aria-pressed', String(enabled));
+  }
+  if ($('soundSettingBtn')) {
+    $('soundSettingBtn').textContent = enabled ? '🔊 ON' : '🔇 MUTED';
+    $('soundSettingBtn').classList.toggle('on', enabled);
+    $('soundSettingBtn').classList.toggle('muted', !enabled);
+    $('soundSettingBtn').setAttribute('aria-pressed', String(enabled));
+  }
+  if ($('volSlider')) {
+    $('volSlider').value = audio.volume;
+    $('volSlider').classList.toggle('is-muted', !enabled);
+  }
+  if ($('volV')) {
+    $('volV').textContent = enabled ? `${volPct}%` : 'MUTED';
+  }
+}
+
+function handleToggleMute() {
+  const enabled = audio.toggleMute();
+  CONFIG.audio.muted = !enabled;
+  saveUserSettings();
+  syncAudioUI();
+}
+
+syncAudioUI();
+
 if ($('soundBtn')) {
   $('soundBtn').addEventListener('click', (e) => {
     e.stopPropagation();
-    const enabled = audio.toggleMute();
-    $('soundBtn').textContent = enabled ? '🔊' : '🔇';
-    $('soundBtn').setAttribute('title', enabled ? 'Mute Sound (M)' : 'Unmute Sound (M)');
+    handleToggleMute();
+  });
+}
+if ($('soundSettingBtn')) {
+  $('soundSettingBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    handleToggleMute();
+  });
+}
+if ($('volSlider')) {
+  $('volSlider').addEventListener('input', () => {
+    const v = parseFloat($('volSlider').value);
+    audio.setVolume(v);
+    CONFIG.audio.volume = audio.volume;
+    if (audio.volume > 0 && !audio.enabled) {
+      audio.setMuted(false);
+      CONFIG.audio.muted = false;
+    } else if (audio.volume === 0 && audio.enabled) {
+      audio.setMuted(true);
+      CONFIG.audio.muted = true;
+    }
+    saveUserSettings();
+    syncAudioUI();
   });
 }
 const fsRoot = document.documentElement;
@@ -806,11 +876,7 @@ window.addEventListener('keydown', (e) => {
   if ((e.key === 'Enter' || e.key === ' ') && G.mode === 'briefing') { e.preventDefault(); beginMatchFromBriefing(); }
   if ((e.key === 'Enter' || e.key === ' ') && G.mode === 'over_break') { e.preventDefault(); continueFromOverBreak(); }
   if (e.key === 'm' || e.key === 'M') {
-    const enabled = audio.toggleMute();
-    if ($('soundBtn')) {
-      $('soundBtn').textContent = enabled ? '🔊' : '🔇';
-      $('soundBtn').setAttribute('title', enabled ? 'Mute Sound (M)' : 'Unmute Sound (M)');
-    }
+    handleToggleMute();
   }
   if (e.key === 'f' || e.key === 'F') {
     toggleFullscreen();
@@ -829,6 +895,8 @@ function syncSettingsUI() {
     $(id + 'V').textContent = c[key].toFixed(2);
   }
   if ($('joyMode')) $('joyMode').value = c.showJoystick || 'auto';
+  syncAudioUI();
+  syncFullscreenUI();
 }
 for (const [id, key] of [['mouseSens', 'mouseSensitivity'], ['joySens', 'joystickSensitivity'], ['resp', 'responsiveness']]) {
   $(id).addEventListener('input', () => {

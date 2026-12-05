@@ -669,25 +669,44 @@ export function buildEnvironment(scene, quality) {
   const wedgeGeo = buildCushionGeo(3.3, 0.28, 0.44);
 
   const wedgeSpecs = [
-    { bg: '#2563eb', accent: '#fde047', text: 'PHYSICS CRICKET' },
-    { bg: '#e11d48', accent: '#ffffff', text: 'POW! ★ SIX!' },
-    { bg: '#f59e0b', accent: '#141413', text: 'TITAN PRO' },
-    { bg: '#059669', accent: '#fef08a', text: 'DRIVE FOR 4!' },
-    { bg: '#7c3aed', accent: '#ffffff', text: '240HZ ENGINE' }
+    { bg: '#ffd43b', border: '#141413', tagBg: '#141413', tagCol: '#ffd43b', textCol: '#141413', tag: 'PKTHETHUG.IN', text: 'GAMES & STORIES' },
+    { bg: '#fb923c', border: '#141413', tagBg: '#141413', tagCol: '#ffffff', tag: '3D ARENA FPS', text: 'THAYE-THAYE' },
+    { bg: '#0ea5e9', border: '#141413', tagBg: '#fef08a', tagCol: '#141413', tag: 'EPISODE · ROMANCE', text: 'AFTER THE LAST LOCAL' },
+    { bg: '#1d4ed8', border: '#141413', tagBg: '#fde047', tagCol: '#141413', tag: '3D NAVAL ACTION', text: 'SUNSHORE BASTION' },
+    { bg: '#f8fafc', border: '#141413', tagBg: '#ef4444', tagCol: '#ffffff', tag: 'SKYLINE BRAWLER', text: 'BOT BASH' },
+    { bg: '#f59e0b', border: '#141413', tagBg: '#141413', tagCol: '#fef08a', tag: 'EPISODE · DRAMA', text: 'NOTHING BEFORE MAY' },
+    { bg: '#06b6d4', border: '#141413', tagBg: '#141413', tagCol: '#ffffff', tag: 'ARCADE DRIFT GP', text: 'SUNBURST GP' },
+    { bg: '#e11d48', border: '#141413', tagBg: '#fde047', tagCol: '#141413', tag: 'RETRO 3D FPS', text: 'GOREHOUND 3D' },
+    { bg: '#334155', border: '#141413', tagBg: '#f87171', tagCol: '#ffffff', tag: 'EPISODE · TRAGEDY', text: 'NO ONE SAW US LEAVE' },
+    { bg: '#ec4899', border: '#141413', tagBg: '#141413', tagCol: '#ffffff', tag: 'SLOW-MO SLASHER', text: 'CYBER SLASH' },
+    { bg: '#7c3aed', border: '#141413', tagBg: '#fde047', tagCol: '#141413', tag: '3D FREE KICKS', text: 'GOLAZO 3D' },
+    { bg: '#10b981', border: '#141413', tagBg: '#141413', tagCol: '#fef08a', tag: 'ENDLESS MTB', text: 'DOWNHILL RUSH' }
   ];
   const wedgeMats = wedgeSpecs.map(ws => {
     const tex = canvasTexture(512, 128, (g, w, h) => {
       g.fillStyle = ws.bg;
       g.fillRect(0, 0, w, h);
-      g.strokeStyle = '#141413';
+      g.strokeStyle = ws.border;
       g.lineWidth = 8;
       g.strokeRect(4, 4, w - 8, h - 8);
-      g.fillStyle = ws.accent;
-      g.font = '900 44px system-ui, sans-serif';
+
+      // Top category pill
+      g.font = '900 17px system-ui, sans-serif';
+      const tagW = Math.min(w - 40, g.measureText(ws.tag).width + 26);
+      const tagX = (w - tagW) / 2;
+      g.fillStyle = ws.tagBg;
+      g.fillRect(tagX, 14, tagW, 26);
+      g.fillStyle = ws.tagCol;
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.fillText(ws.text, w / 2, h / 2);
+      g.fillText(ws.tag, w / 2, 27);
+
+      // Main promo title
+      g.fillStyle = ws.textCol;
+      g.font = '900 36px system-ui, sans-serif';
+      g.fillText(ws.text, w / 2, 82, w - 34);
     });
+    tex.anisotropy = 8;
     return toonMat({ map: tex });
   });
 
@@ -704,46 +723,78 @@ export function buildEnvironment(scene, quality) {
     scene.add(wedge);
   }
 
-  // --- 9. Halftone Comic Perimeter LED Billboards
-  const boardTex = canvasTexture(1024, 128, (g, w, h) => {
-    const bgCols = ['#1d4ed8', '#be123c', '#d97706', '#047857', '#6d28d9'];
-    const words = ['★ PHYSICS CRICKET ★', 'POW! ✦ MAXIMUM 6', '⚡ SWEET SPOT ⚡', 'CRACK! ✦ DRIVE FOR 4', '✦ PLAY STRAIGHT ✦'];
-    const segW = w / 5;
-    for (let i = 0; i < 5; i++) {
+  // --- 9. Halftone Comic Perimeter LED Billboards (Games & Interactive Episodes on pkthethug.in)
+  const ledPanels = [
+    { bg: '#ffd43b', pillBg: '#141413', pillCol: '#ffd43b', textCol: '#141413', tag: 'THE ARCADE', title: 'PKTHETHUG.IN', sub: 'GAMES & STORIES' },
+    { bg: '#ea580c', pillBg: '#141413', pillCol: '#ffffff', textCol: '#ffffff', tag: '3D ARENA FPS', title: 'THAYE-THAYE', sub: '5-WEAPON ACTION' },
+    { bg: '#0284c7', pillBg: '#fef08a', pillCol: '#141413', textCol: '#ffffff', tag: 'EPISODE 01', title: 'AFTER THE LAST LOCAL', sub: 'MUMBAI MONSOON' },
+    { bg: '#1d4ed8', pillBg: '#fde047', pillCol: '#141413', textCol: '#ffffff', tag: '3D NAVAL', title: 'SUNSHORE BASTION', sub: 'DEFEND THE FORT' },
+    { bg: '#f8fafc', pillBg: '#ef4444', pillCol: '#ffffff', textCol: '#141413', tag: '3D BRAWLER', title: 'BOT BASH', sub: 'SKYLINE DOME' },
+    { bg: '#d97706', pillBg: '#141413', pillCol: '#fef08a', textCol: '#ffffff', tag: 'EPISODE 02', title: 'NOTHING BEFORE MAY', sub: 'DELHI PREP-YEAR' },
+    { bg: '#0891b2', pillBg: '#141413', pillCol: '#ffffff', textCol: '#ffffff', tag: '3D RACING', title: 'SUNBURST GP', sub: 'ARCADE DRIFT' },
+    { bg: '#be123c', pillBg: '#fde047', pillCol: '#141413', textCol: '#ffffff', tag: 'RETRO FPS', title: 'GOREHOUND 3D', sub: 'HELL-FOUNDRY' },
+    { bg: '#1e293b', pillBg: '#f87171', pillCol: '#141413', textCol: '#ffffff', tag: 'EPISODE 03', title: 'NO ONE SAW US LEAVE', sub: 'A CLASS XII STORY' },
+    { bg: '#db2777', pillBg: '#141413', pillCol: '#ffffff', textCol: '#ffffff', tag: 'CYBER ACTION', title: 'CYBER SLASH', sub: 'HYPER-DASH' },
+    { bg: '#6d28d9', pillBg: '#fde047', pillCol: '#141413', textCol: '#ffffff', tag: '3D FOOTBALL', title: 'GOLAZO 3D', sub: 'FREE KICK SIM' },
+    { bg: '#059669', pillBg: '#141413', pillCol: '#fef08a', textCol: '#ffffff', tag: 'ACTION MTB', title: 'DOWNHILL RUSH', sub: 'FREERIDE TRAIL' }
+  ];
+  const boardTex = canvasTexture(4096, 128, (g, w, h) => {
+    const segW = w / ledPanels.length;
+    for (let i = 0; i < ledPanels.length; i++) {
+      const p = ledPanels[i];
       const x0 = i * segW;
-      g.fillStyle = bgCols[i];
+      const cx = x0 + segW / 2;
+      g.fillStyle = p.bg;
       g.fillRect(x0, 0, segW, h);
 
       // Subtle comic halftone dots along top & bottom
       g.fillStyle = 'rgba(255, 255, 255, 0.16)';
       for (let hx = x0 + 10; hx < x0 + segW - 6; hx += 14) {
-        g.beginPath(); g.arc(hx, 14, 3, 0, Math.PI * 2); g.fill();
-        g.beginPath(); g.arc(hx, h - 14, 3, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.arc(hx, 12, 2.8, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.arc(hx, h - 12, 2.8, 0, Math.PI * 2); g.fill();
       }
 
       g.strokeStyle = '#141413';
-      g.lineWidth = 6;
-      g.strokeRect(x0 + 3, 3, segW - 6, h - 6);
+      g.lineWidth = 5;
+      g.strokeRect(x0 + 2.5, 2.5, segW - 5, h - 5);
 
-      g.fillStyle = '#141413';
-      g.font = '900 22px system-ui, sans-serif';
+      // Compensate ~2x horizontal cylinder stretch so typography reads cleanly in 1:1 proportions
+      g.save();
+      g.translate(cx, h / 2);
+      g.scale(0.5, 1);
+
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.fillText(words[i], x0 + segW / 2 + 2, h / 2 + 2);
 
-      g.fillStyle = '#ffffff';
-      g.fillText(words[i], x0 + segW / 2, h / 2);
+      // Top kicker pill + sub
+      const hdrText = `${p.tag} · ${p.sub}`;
+      g.font = '900 18px system-ui, sans-serif';
+      const pillW = Math.min(600, g.measureText(hdrText).width + 28);
+      g.fillStyle = p.pillBg;
+      g.fillRect(-pillW / 2, -46, pillW, 26);
+      g.fillStyle = p.pillCol;
+      g.fillText(hdrText, 0, -33);
+
+      // Main title
+      g.font = '900 42px system-ui, sans-serif';
+      g.fillStyle = 'rgba(20, 20, 19, 0.45)';
+      g.fillText(p.title, 3, 21, 610);
+      g.fillStyle = p.textCol;
+      g.fillText(p.title, 0, 18, 610);
+
+      g.restore();
     }
   });
   boardTex.wrapS = THREE.RepeatWrapping;
-  boardTex.repeat.set(8, 1);
+  boardTex.repeat.set(-4, 1);
+  boardTex.anisotropy = 8;
 
   const boardR = F.boundaryRadius + 4.2;
   const boards = new THREE.Mesh(
-    new THREE.CylinderGeometry(boardR, boardR, 1.15, 96, 1, true),
+    new THREE.CylinderGeometry(boardR, boardR, 1.45, 96, 1, true),
     new THREE.MeshBasicMaterial({ map: boardTex, side: THREE.BackSide })
   );
-  boards.position.set(0, 0.575, F.centerZ);
+  boards.position.set(0, 0.725, F.centerZ);
   scene.add(boards);
 
   // --- 10. Two-Tier Stadium Grandstands, Illuminated VIP Fascia & Trussed Canopy Roof
@@ -795,23 +846,42 @@ export function buildEnvironment(scene, quality) {
   lowerStands.position.set(0, 5.5, F.centerZ);
   scene.add(lowerStands);
 
-  // Mid-tier VIP / Hospitality illuminated fascia ribbon
-  const vipTex = canvasTexture(512, 64, (g, w, h) => {
+  // Mid-tier VIP / Hospitality illuminated fascia ribbon (pkthethug.in Games & Episodes)
+  const vipTex = canvasTexture(2048, 96, (g, w, h) => {
     g.fillStyle = '#0f172a';
     g.fillRect(0, 0, w, h);
     g.fillStyle = '#fbbf24';
-    g.fillRect(0, 0, w, 6);
-    g.fillRect(0, h - 6, w, 6);
-    for (let x = 10; x < w; x += 36) {
-      g.fillStyle = '#fef08a';
-      g.fillRect(x, 14, 24, h - 28);
-      g.strokeStyle = '#38bdf8';
-      g.lineWidth = 2;
-      g.strokeRect(x, 14, 24, h - 28);
+    g.fillRect(0, 0, w, 7);
+    g.fillStyle = '#38bdf8';
+    g.fillRect(0, h - 7, w, 7);
+
+    const fasciaItems = [
+      { text: '★ PKTHETHUG.IN ★', col: '#ffd43b' },
+      { text: 'PLAY 8+ 3D GAMES IN THE ARCADE', col: '#ffffff' },
+      { text: 'READ INTERACTIVE EPISODES · WITH LOVE', col: '#38bdf8' },
+      { text: 'THAYE-THAYE · BOT BASH · SUNBURST GP', col: '#fb923c' },
+      { text: 'AFTER THE LAST LOCAL · NOTHING BEFORE MAY · NO ONE SAW US LEAVE', col: '#f472b6' }
+    ];
+    const segW = w / fasciaItems.length;
+    for (let i = 0; i < fasciaItems.length; i++) {
+      const x0 = i * segW;
+      g.fillStyle = '#334155';
+      g.fillRect(x0, 7, 3, h - 14);
+
+      g.save();
+      g.translate(x0 + segW / 2, h / 2);
+      g.scale(0.62, 1);
+      g.fillStyle = fasciaItems[i].col;
+      g.font = '900 28px system-ui, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(fasciaItems[i].text, 0, 0, segW * 1.45);
+      g.restore();
     }
   });
   vipTex.wrapS = THREE.RepeatWrapping;
-  vipTex.repeat.set(14, 1);
+  vipTex.repeat.set(-6, 1);
+  vipTex.anisotropy = 8;
 
   const vipRing = new THREE.Mesh(
     new THREE.CylinderGeometry(boardR + 19, boardR + 18, 2.4, 64, 1, true),
@@ -1031,6 +1101,313 @@ export function buildEnvironment(scene, quality) {
   buildSightScreen(F.centerZ - F.boundaryRadius - 4.8, 0);
   buildSightScreen(F.centerZ + F.boundaryRadius + 4.8, Math.PI);
 
+  // --- 13b. Grandstand Promo Poster Hoardings (Games & Interactive Episodes on pkthethug.in)
+  const hoardingFrameMat = toonMat({ color: 0x1e293b });
+  const hoardingStrutMat = toonMat({ color: 0x475569 });
+  const hoardingTrimMat = toonMat({ color: 0xfbbf24 });
+
+  const mountHoarding = ({ angle, width, height, y = 24.5, r = boardR + 26.5, draw }) => {
+    const tex = canvasTexture(1024, 512, draw);
+    tex.anisotropy = 8;
+
+    const hg = new THREE.Group();
+    hg.position.set(Math.sin(angle) * r, y, F.centerZ + Math.cos(angle) * r);
+    hg.lookAt(0, y, F.centerZ);
+
+    const screen = new THREE.Mesh(
+      new THREE.PlaneGeometry(width, height),
+      new THREE.MeshBasicMaterial({
+        map: tex,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2
+      })
+    );
+    screen.position.set(0, 0, 0.08);
+    hg.add(screen);
+
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(width + 1.1, height + 1.0, 0.85), hoardingFrameMat);
+    frame.position.set(0, 0, -0.44);
+    attachOutline(frame, 0.1, 0x141413);
+    hg.add(frame);
+
+    const topTrim = new THREE.Mesh(new THREE.BoxGeometry(width + 0.6, 0.34, 0.94), hoardingTrimMat);
+    topTrim.position.set(0, height / 2 + 0.45, -0.44);
+    hg.add(topTrim);
+
+    const strutGeo = new THREE.CylinderGeometry(0.32, 0.40, 8.5, 8);
+    for (const sx of [-width * 0.34, width * 0.34]) {
+      const strut = new THREE.Mesh(strutGeo, hoardingStrutMat);
+      strut.position.set(sx, -height / 2 - 2.6, -1.2);
+      attachOutline(strut, 0.06, 0x141413);
+      hg.add(strut);
+    }
+
+    scene.add(hg);
+  };
+
+  const drawComicHeader = (g, w, h, badge, title, bgTop, bgBot, accent) => {
+    const grad = g.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, bgTop);
+    grad.addColorStop(1, bgBot);
+    g.fillStyle = grad;
+    g.fillRect(0, 0, w, h);
+
+    g.fillStyle = 'rgba(255, 255, 255, 0.08)';
+    for (let hy = 24; hy < h; hy += 32) {
+      for (let hx = 24; hx < w; hx += 32) {
+        g.beginPath(); g.arc(hx, hy, 4, 0, Math.PI * 2); g.fill();
+      }
+    }
+
+    g.strokeStyle = accent;
+    g.lineWidth = 14;
+    g.strokeRect(7, 7, w - 14, h - 14);
+    g.strokeStyle = '#141413';
+    g.lineWidth = 6;
+    g.strokeRect(16, 16, w - 32, h - 32);
+
+    g.fillStyle = '#141413';
+    g.fillRect(28, 28, w - 56, 92);
+    g.strokeStyle = accent;
+    g.lineWidth = 4;
+    g.strokeRect(28, 28, w - 56, 92);
+
+    g.fillStyle = accent;
+    g.font = '900 22px system-ui, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(badge, w / 2, 54);
+
+    g.fillStyle = '#ffffff';
+    g.font = '900 40px system-ui, sans-serif';
+    g.fillText(title, w / 2, 92);
+  };
+
+  const drawTileGrid = (g, x, y, w, h, cols, items) => {
+    const gap = 18;
+    const rows = Math.ceil(items.length / cols);
+    const cellW = (w - gap * (cols - 1)) / cols;
+    const cellH = (h - gap * (rows - 1)) / rows;
+    items.forEach((item, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const cx = x + col * (cellW + gap);
+      const cy = y + row * (cellH + gap);
+
+      g.fillStyle = '#141413';
+      g.fillRect(cx + 6, cy + 6, cellW, cellH);
+
+      g.fillStyle = item.bg;
+      g.fillRect(cx, cy, cellW, cellH);
+      g.strokeStyle = '#141413';
+      g.lineWidth = 6;
+      g.strokeRect(cx, cy, cellW, cellH);
+
+      g.fillStyle = item.tagBg;
+      g.fillRect(cx + 16, cy + 16, Math.min(cellW - 32, 200), 30);
+      g.fillStyle = item.tagCol;
+      g.font = '900 18px system-ui, sans-serif';
+      g.textAlign = 'left';
+      g.textBaseline = 'middle';
+      g.fillText(item.tag, cx + 26, cy + 31);
+
+      g.fillStyle = item.titleCol || '#ffffff';
+      g.font = '900 34px system-ui, sans-serif';
+      g.fillText(item.title, cx + 18, cy + cellH * 0.56, cellW - 36);
+
+      g.fillStyle = item.subCol || 'rgba(255,255,255,0.92)';
+      g.font = '800 20px system-ui, sans-serif';
+      g.fillText(item.sub, cx + 18, cy + cellH * 0.80, cellW - 36);
+    });
+  };
+
+  const drawSinglePoster = (g, w, h, spec) => {
+    const grad = g.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, spec.bgTop);
+    grad.addColorStop(1, spec.bgBot);
+    g.fillStyle = grad;
+    g.fillRect(0, 0, w, h);
+
+    // Comic diagonal accent ribbon
+    g.fillStyle = spec.stripe;
+    g.beginPath();
+    g.moveTo(w * 0.62, 0);
+    g.lineTo(w, 0);
+    g.lineTo(w, h * 0.48);
+    g.lineTo(w * 0.44, 0);
+    g.closePath();
+    g.fill();
+
+    g.strokeStyle = '#141413';
+    g.lineWidth = 14;
+    g.strokeRect(7, 7, w - 14, h - 14);
+    g.strokeStyle = spec.accent;
+    g.lineWidth = 6;
+    g.strokeRect(20, 20, w - 40, h - 40);
+
+    // Kicker pill
+    g.fillStyle = '#141413';
+    g.fillRect(46, 46, 360, 44);
+    g.fillStyle = spec.accent;
+    g.font = '900 22px system-ui, sans-serif';
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    g.fillText(spec.kicker, 64, 68);
+
+    // Main title (supports 2 lines)
+    g.fillStyle = '#141413';
+    g.font = '900 72px system-ui, sans-serif';
+    g.fillText(spec.title1, 51, 175, w - 100);
+    g.fillStyle = '#ffffff';
+    g.fillText(spec.title1, 46, 170, w - 100);
+    if (spec.title2) {
+      g.fillStyle = '#141413';
+      g.fillText(spec.title2, 51, 255, w - 100);
+      g.fillStyle = spec.accent;
+      g.fillText(spec.title2, 46, 250, w - 100);
+    }
+
+    // Subtitle & footer bar
+    g.fillStyle = '#f8fafc';
+    g.font = '800 30px system-ui, sans-serif';
+    g.fillText(spec.subtitle, 48, 336, w - 96);
+
+    g.fillStyle = '#141413';
+    g.fillRect(46, 392, w - 92, 68);
+    g.strokeStyle = spec.accent;
+    g.lineWidth = 4;
+    g.strokeRect(46, 392, w - 92, 68);
+
+    g.fillStyle = spec.accent;
+    g.font = '900 28px system-ui, sans-serif';
+    g.textAlign = 'center';
+    g.fillText(spec.cta, w / 2, 426, w - 120);
+  };
+
+  // 1. Off-Side Hero Board (opposite Jumbotron, visible from the batting crease)
+  mountHoarding({
+    angle: Math.PI - 0.44,
+    width: 18.5,
+    height: 9.25,
+    y: 24.8,
+    draw: (g, w, h) => {
+      drawComicHeader(g, w, h, '✦ THE ARCADE · PKTHETHUG.IN ✦', 'PLAY MORE 3D GAMES', '#0f172a', '#1e293b', '#ffd43b');
+      drawTileGrid(g, 34, 142, w - 68, h - 176, 2, [
+        { bg: '#ea580c', tagBg: '#141413', tagCol: '#ffffff', tag: '02 ★ 3D FPS', title: 'THAYE-THAYE', sub: '5-Weapon Arena Deathmatch' },
+        { bg: '#1d4ed8', tagBg: '#fde047', tagCol: '#141413', tag: '03 ★ 3D NAVAL', title: 'SUNSHORE BASTION', sub: 'Broadsides & Sky Mortars' },
+        { bg: '#f8fafc', tagBg: '#ef4444', tagCol: '#ffffff', titleCol: '#141413', subCol: '#334155', tag: '04 ★ BRAWLER', title: 'BOT BASH', sub: 'Skyline Dome Ring-Outs' },
+        { bg: '#0891b2', tagBg: '#141413', tagCol: '#ffd43b', tag: '05 ★ RACING', title: 'SUNBURST GP', sub: '3D Arcade Drift Circuits' }
+      ]);
+    }
+  });
+
+  // 2. Deep Extra Cover Board (Interactive Episodes Showcase)
+  mountHoarding({
+    angle: Math.PI - 1.05,
+    width: 17.0,
+    height: 8.5,
+    y: 24.4,
+    draw: (g, w, h) => {
+      drawComicHeader(g, w, h, '✦ WITH LOVE · WRITINGS SECTION ✦', 'INTERACTIVE EPISODES', '#1e1b4b', '#312e81', '#f472b6');
+      drawTileGrid(g, 34, 142, w - 68, h - 176, 3, [
+        { bg: '#0284c7', tagBg: '#fef08a', tagCol: '#141413', tag: '01 ★ ROMANCE', title: 'AFTER THE LAST LOCAL', sub: 'Mumbai Monsoon · 5 Endings' },
+        { bg: '#d97706', tagBg: '#141413', tagCol: '#fef08a', tag: '02 ★ DRAMA', title: 'NOTHING BEFORE MAY', sub: 'Delhi Prep-Year · 7 Endings' },
+        { bg: '#334155', tagBg: '#f87171', tagCol: '#141413', tag: '03 ★ TRAGEDY', title: 'NO ONE SAW US LEAVE', sub: 'A Class XII Story · 7 Endings' }
+      ]);
+    }
+  });
+
+  // 3. Deep Mid-Wicket Board (More Arcade Games)
+  mountHoarding({
+    angle: Math.PI + 1.05,
+    width: 17.0,
+    height: 8.5,
+    y: 24.4,
+    draw: (g, w, h) => {
+      drawComicHeader(g, w, h, '✦ FREE IN BROWSER · PKTHETHUG.IN ✦', 'MORE IN THE ARCADE', '#141413', '#1e293b', '#38bdf8');
+      drawTileGrid(g, 34, 142, w - 68, h - 176, 2, [
+        { bg: '#be123c', tagBg: '#fde047', tagCol: '#141413', tag: '06 ★ RETRO FPS', title: 'GOREHOUND 3D', sub: '90s Arena Carnage' },
+        { bg: '#db2777', tagBg: '#141413', tagCol: '#ffffff', tag: '07 ★ CYBER', title: 'CYBER SLASH', sub: 'Bullet-Time Blade' },
+        { bg: '#6d28d9', tagBg: '#fde047', tagCol: '#141413', tag: '08 ★ FOOTBALL', title: 'GOLAZO 3D', sub: 'Live 3D Free Kicks' },
+        { bg: '#059669', tagBg: '#141413', tagCol: '#fef08a', tag: '09 ★ FREERIDE', title: 'DOWNHILL RUSH', sub: 'Endless Mountain Bike' }
+      ]);
+    }
+  });
+
+  // 4. Outfield Wing Spotlight Posters (Episodes + Flagship FPS)
+  mountHoarding({
+    angle: Math.PI - 1.72,
+    width: 12.0,
+    height: 6.4,
+    y: 24.0,
+    draw: (g, w, h) => drawSinglePoster(g, w, h, {
+      bgTop: '#0369a1',
+      bgBot: '#0f172a',
+      stripe: 'rgba(56, 189, 248, 0.22)',
+      accent: '#fde047',
+      kicker: 'EPISODE 01 · ROMANCE',
+      title1: 'AFTER THE',
+      title2: 'LAST LOCAL',
+      subtitle: 'A Mumbai Monsoon Story · 6 Chapters · 5 Endings',
+      cta: 'READ IN WRITINGS → PKTHETHUG.IN'
+    })
+  });
+
+  mountHoarding({
+    angle: Math.PI + 1.72,
+    width: 12.0,
+    height: 6.4,
+    y: 24.0,
+    draw: (g, w, h) => drawSinglePoster(g, w, h, {
+      bgTop: '#b45309',
+      bgBot: '#1c1917',
+      stripe: 'rgba(251, 191, 36, 0.22)',
+      accent: '#ffd43b',
+      kicker: 'EPISODE 02 · DRAMA',
+      title1: 'NOTHING',
+      title2: 'BEFORE MAY',
+      subtitle: 'A Delhi Prep-Year Story · 7 Chapters · 7 Endings',
+      cta: 'READ IN WRITINGS → PKTHETHUG.IN'
+    })
+  });
+
+  mountHoarding({
+    angle: 0.52,
+    width: 12.0,
+    height: 6.4,
+    y: 24.0,
+    draw: (g, w, h) => drawSinglePoster(g, w, h, {
+      bgTop: '#334155',
+      bgBot: '#090d16',
+      stripe: 'rgba(248, 113, 113, 0.22)',
+      accent: '#f87171',
+      kicker: 'EPISODE 03 · TRAGEDY',
+      title1: 'NO ONE SAW',
+      title2: 'US LEAVE',
+      subtitle: 'A Class XII Story · 7 Chapters · 7 Endings',
+      cta: 'READ IN WRITINGS → PKTHETHUG.IN'
+    })
+  });
+
+  mountHoarding({
+    angle: -0.52,
+    width: 12.0,
+    height: 6.4,
+    y: 24.0,
+    draw: (g, w, h) => drawSinglePoster(g, w, h, {
+      bgTop: '#ea580c',
+      bgBot: '#431407',
+      stripe: 'rgba(253, 224, 71, 0.22)',
+      accent: '#ffd43b',
+      kicker: 'GAME 02 · ARENA FPS',
+      title1: 'THAYE-THAYE',
+      title2: 'BHARAT SECTOR',
+      subtitle: 'Cel-Shaded 3D Deathmatch · 5 Lethal Weapons',
+      cta: 'PLAY IN THE ARCADE → PKTHETHUG.IN'
+    })
+  });
+
   // --- 14. Match Umpire & Non-Striker Batter
   const umpire = buildUmpireNPC();
   umpire.position.set(-0.55, 0, -PITCH_LENGTH - 2.5);
@@ -1204,7 +1581,7 @@ export class StadiumScreen {
     g.fillStyle = '#ffffff';
     g.font = '900 42px system-ui, sans-serif';
     g.textAlign = 'center';
-    g.fillText('⚡ ARCADE STADIUM SCOREBOARD ⚡', w / 2, 72);
+    g.fillText('⚡ PKTHETHUG.IN STADIUM ⚡', w / 2, 72);
 
     g.fillStyle = '#ffffff';
     g.font = '900 138px monospace';
@@ -1232,8 +1609,8 @@ export class StadiumScreen {
     g.fillStyle = '#ffffff';
     const hasCustomBanner = Boolean(banner && banner !== 'MATCH IN PROGRESS');
     if (hasCustomBanner || !chase || chase.target <= 0) {
-      g.font = '900 46px system-ui, sans-serif';
-      g.fillText(banner || '✦ TIMING IS KEY · DRIVE HARD ✦', w / 2, 440);
+      g.font = '900 44px system-ui, sans-serif';
+      g.fillText(banner || '✦ PKTHETHUG.IN · GAMES & EPISODES ✦', w / 2, 440);
     } else {
       g.font = '900 42px system-ui, sans-serif';
       const rrrText = Number(chase.reqRR || 0).toFixed(1);
@@ -1551,10 +1928,10 @@ export function buildBatMesh() {
     ctx.lineWidth = 6;
     ctx.strokeRect(8, 12, w - 16, h - 24);
     ctx.fillStyle = '#fbbf24';
-    ctx.font = '900 38px system-ui, sans-serif';
+    ctx.font = '900 30px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('⚡ TITAN ⚡', w / 2, h / 2);
+    ctx.fillText('⚡ PKTHETHUG ⚡', w / 2, h / 2, w - 28);
   });
   const shoulderDecal = new THREE.Mesh(
     new THREE.PlaneGeometry(B.bladeWidth * 0.68, 0.044),
@@ -1590,17 +1967,17 @@ export function buildBatMesh() {
     ctx.strokeRect(8, 8, w - 16, h - 16);
 
     ctx.fillStyle = '#fbbf24';
-    ctx.font = '900 44px system-ui, sans-serif';
+    ctx.font = '900 36px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('⚡ TITAN ⚡', w / 2, h * 0.32);
+    ctx.fillText('PKTHETHUG', w / 2, h * 0.32, w - 28);
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 28px system-ui, sans-serif';
-    ctx.fillText('PRO EDITION', w / 2, h * 0.48);
+    ctx.font = '900 26px system-ui, sans-serif';
+    ctx.fillText('PRO EDITION', w / 2, h * 0.48, w - 28);
 
     ctx.fillStyle = '#38bdf8';
     ctx.font = '900 22px system-ui, sans-serif';
-    ctx.fillText('240HZ PHYSICS', w / 2, h * 0.68);
+    ctx.fillText('PKTHETHUG.IN', w / 2, h * 0.68, w - 28);
   });
 
   const sticker = new THREE.Mesh(

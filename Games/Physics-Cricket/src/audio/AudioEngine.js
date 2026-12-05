@@ -6,15 +6,20 @@ export class AudioEngine {
     this.master = null;
     this.crowdGain = null;
     this.enabled = true;
+    this.volume = 0.9;
   }
 
   init() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+      if (this.master) this.master.gain.value = this.enabled ? this.volume : 0;
+      return;
+    }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     this.ctx = new AC();
     this.master = this.ctx.createGain();
-    this.master.gain.value = 0.9;
+    this.master.gain.value = this.enabled ? this.volume : 0;
     this.master.connect(this.ctx.destination);
     this.noise = this._makeNoise(2);
     this._startCrowd();
@@ -251,11 +256,24 @@ export class AudioEngine {
     this._tone({ freq: 165, endFreq: 95, gain: 0.22, decay: 0.045 });
   }
 
-  toggleMute() {
-    this.enabled = !this.enabled;
+  setMuted(muted) {
+    this.enabled = !muted;
     if (this.master) {
-      this.master.gain.value = this.enabled ? 0.9 : 0;
+      this.master.gain.value = this.enabled ? this.volume : 0;
     }
     return this.enabled;
+  }
+
+  setVolume(v) {
+    const num = Number(v);
+    this.volume = Math.max(0, Math.min(1, isFinite(num) ? num : 0.9));
+    if (this.master) {
+      this.master.gain.value = this.enabled ? this.volume : 0;
+    }
+    return this.volume;
+  }
+
+  toggleMute() {
+    return this.setMuted(this.enabled);
   }
 }

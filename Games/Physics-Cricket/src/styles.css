@@ -1045,72 +1045,293 @@ body.desktop .control-box-desktop {
   font-size: 14px;
 }
 
-/* Settings Sliders in Pause Modal */
-.settings {
+/* ==========================================================================
+   PAUSE & SETTINGS MODAL (MOBILE-FIRST CEL-SHADED CARD)
+   ========================================================================== */
+
+#pauseScreen {
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+
+.settings-panel {
+  max-width: 470px;
+  padding: 20px 18px 18px;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.pause-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.pause-header .panel-badge {
+  margin-bottom: 0;
+}
+
+.pause-header h2 {
+  margin-bottom: 0;
+  font-size: 26px;
+  line-height: 1.1;
+}
+
+.pause-match-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.pause-stat-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  background: var(--slate-100);
+  border: 2px solid var(--ink);
+  border-radius: 5px;
+  box-shadow: 2px 2px 0px var(--ink);
+  font-family: var(--font-athletic);
+  font-size: 11.5px;
+  font-weight: 900;
+  color: var(--ink);
+  letter-spacing: 0.3px;
+}
+
+.pause-stat-score {
+  background: var(--gold-300);
+}
+
+.pause-stat-chase {
+  background: var(--sky-200);
+}
+
+.pause-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 0 0 14px;
+}
+
+.panel button.pause-resume-btn {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 12px 18px;
+  font-size: 17px;
+}
+
+.pause-secondary-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+}
+
+.pause-secondary-row button {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 10px;
+  font-size: 13px;
+  letter-spacing: 0.6px;
+}
+
+.settings-groups {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin: 18px 0;
   text-align: left;
 }
 
-.settings label {
-  display: grid;
-  grid-template-columns: 140px 1fr 45px;
-  align-items: center;
-  gap: 12px;
-  font-size: 13px;
-  font-weight: 800;
-  color: var(--ink);
-  background: var(--slate-100);
+.settings-group {
+  background: rgba(241, 245, 249, 0.72);
+  border: 2.5px solid var(--ink);
+  box-shadow: 3px 3px 0px var(--ink);
+  border-radius: 10px;
+  padding: 10px 11px 11px;
+}
+
+.settings-group-title {
+  font-family: var(--font-athletic);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  color: var(--slate-600);
+  margin-bottom: 8px;
+  padding-left: 2px;
+}
+
+.settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.setting-card,
+.setting-row-inline {
+  background: #ffffff;
   border: 2px solid var(--ink);
   box-shadow: 2px 2px 0px var(--ink);
-  border-radius: 6px;
-  padding: 8px 12px;
+  border-radius: 7px;
+  padding: 9px 11px;
+}
+
+.setting-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.setting-card-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.setting-row-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
 }
 
 .setting-title {
   color: var(--ink);
   font-weight: 800;
   font-size: 13px;
+  line-height: 1.2;
 }
 
 .val-badge {
   font-family: var(--font-athletic);
   font-weight: 900;
-  font-size: 13px;
+  font-size: 12px;
   color: var(--gold-400);
   background: var(--ink);
-  padding: 2px 6px;
+  padding: 2px 8px;
   border-radius: 4px;
   text-align: center;
+  min-width: 48px;
+  flex-shrink: 0;
 }
 
 .panel button.fs-toggle-btn {
-  min-width: 0;
-  width: 100%;
-  padding: 5px 8px;
+  min-width: 82px;
+  width: auto;
+  min-height: 34px;
+  padding: 5px 12px;
   font-family: var(--font-athletic);
   font-size: 12px;
   font-weight: 900;
+  letter-spacing: 0.6px;
   color: var(--gold-400);
   background: var(--ink);
   border: 2px solid var(--ink);
-  box-shadow: none;
-  border-radius: 4px;
+  box-shadow: 2px 2px 0px var(--ink);
+  border-radius: 5px;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .panel button.fs-toggle-btn:hover {
   background: var(--gold-400);
   color: var(--ink);
-  transform: none;
-  box-shadow: none;
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px 0px var(--ink);
+}
+
+.panel button.fs-toggle-btn:active {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0px var(--ink);
 }
 
 .panel button.fs-toggle-btn.on {
   background: var(--emerald-500);
   color: #ffffff;
+}
+
+.panel button.sound-toggle-btn.muted {
+  background: var(--crimson-500);
+  color: #ffffff;
+}
+
+.setting-card input[type=range].is-muted {
+  opacity: 0.45;
+}
+
+.pause-footer {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.pause-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--slate-600);
+}
+
+.pause-shortcuts kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  background: var(--slate-100);
+  border: 1.5px solid var(--ink);
+  border-radius: 3px;
+  font-family: var(--font-athletic);
+  font-size: 10px;
+  font-weight: 900;
+  color: var(--ink);
+  margin-right: 2px;
+}
+
+.pause-exit-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 4px 12px;
+}
+
+/* Prioritize touch controls & hide desktop hotkey hints on touch devices */
+body.touch .settings-controls-list .setting-touch { order: 1; }
+body.touch .settings-controls-list .setting-all { order: 2; }
+body.touch .settings-controls-list .setting-desktop { order: 3; opacity: 0.78; }
+body.touch .pause-shortcuts { display: none; }
+
+body.desktop .settings-controls-list .setting-desktop { order: 1; }
+body.desktop .settings-controls-list .setting-all { order: 2; }
+body.desktop .settings-controls-list .setting-touch { order: 3; }
+
+@media (pointer: coarse) {
+  input[type=range] {
+    height: 10px;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+  }
+  input[type=range]::-moz-range-thumb {
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+  }
 }
 
 /* Custom Blocky Cartoon Range Sliders */
@@ -1396,22 +1617,71 @@ select {
     font-size: 16px;
   }
 
-  .settings label {
-    grid-template-columns: 115px 1fr 36px;
-    gap: 8px;
+  .settings-panel {
+    padding: 16px 14px 14px;
+    max-height: calc(100dvh - 18px);
+  }
+
+  .pause-header h2 {
+    font-size: 22px;
+  }
+
+  .panel button.pause-resume-btn {
+    min-height: 46px;
+    font-size: 16px;
+  }
+
+  .pause-secondary-row button {
+    min-width: 0;
+    width: 100%;
+    min-height: 44px;
     font-size: 12px;
+    padding: 9px 6px;
+  }
+
+  .settings-group {
+    padding: 9px 9px 10px;
+  }
+
+  .setting-title {
+    font-size: 12.5px;
   }
 
   .panel button.fs-toggle-btn {
-    min-width: 0;
-    padding: 4px 6px;
-    font-size: 11px;
+    min-width: 84px;
+    min-height: 40px;
+    padding: 6px 12px;
+    font-size: 12px;
     border-width: 2px;
-    box-shadow: none;
+  }
+
+  .setting-row-inline select {
+    min-height: 38px;
+    padding: 6px 10px;
+  }
+
+  .pause-exit-link {
+    min-height: 42px;
   }
 
   .mode-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-height: 520px) {
+  .settings-panel {
+    padding: 12px 14px;
+    max-height: calc(100dvh - 14px);
+  }
+  .pause-header {
+    margin-bottom: 10px;
+  }
+  .pause-actions {
+    margin-bottom: 10px;
+  }
+  .settings-groups {
+    gap: 9px;
   }
 }
 
