@@ -19,6 +19,22 @@
     lastFullscreen: null,
   };
 
+  function isIPhoneUA() {
+    return /iPhone|iPod/i.test(global.navigator.userAgent);
+  }
+
+  function isIPadUA() {
+    return (
+      /iPad/i.test(global.navigator.userAgent) ||
+      (global.navigator.platform === "MacIntel" &&
+        (global.navigator.maxTouchPoints || 0) > 1)
+    );
+  }
+
+  function isAppleMobileDevice() {
+    return isIPhoneUA() || isIPadUA();
+  }
+
   function isMobileTouchDevice() {
     var hasFinePointer =
       (global.matchMedia && global.matchMedia("(any-pointer: fine)").matches) ||
@@ -236,6 +252,19 @@
       "color:#e2e8f0;" +
       "box-shadow:none;" +
       "}" +
+      "#" +
+      OVERLAY_ID +
+      " .alg-tip{" +
+      "display:none;" +
+      "margin:2px 0 0;" +
+      "padding:0;" +
+      "font-family:inherit;" +
+      "font-size:11px;" +
+      "font-weight:500;" +
+      "line-height:1.4;" +
+      "color:rgba(148,163,184,0.78);" +
+      "text-transform:none;" +
+      "}" +
       "@media(max-height:460px){" +
       "#" +
       OVERLAY_ID +
@@ -286,6 +315,7 @@
         '<button type="button" class="alg-btn alg-btn-primary" id="alg-enter-btn">↻ ENTER LANDSCAPE + FULLSCREEN</button>' +
         '<a class="alg-btn alg-btn-secondary" id="alg-exit-btn" href="../games.html">← EXIT TO ARCADE</a>' +
         "</div>" +
+        '<p class="alg-tip" id="alg-tip"></p>' +
         "</div>";
       global.document.body.appendChild(el);
 
@@ -346,7 +376,11 @@
         global.matchMedia("(display-mode: standalone)").matches) ||
       global.navigator.standalone === true
     );
-    var needsFullscreen = canFullscreen && !isFullscreen && !isStandalone;
+    var isAppleMobile = isAppleMobileDevice();
+    var isIPhone = isIPhoneUA() || (isAppleMobile && !canFullscreen);
+    var isIPad = isAppleMobile && !isIPhone;
+    var needsFullscreen =
+      !isAppleMobile && canFullscreen && !isFullscreen && !isStandalone;
     var activeTag =
       global.document.activeElement && global.document.activeElement.tagName;
     var isTextInputFocused =
@@ -356,17 +390,54 @@
 
     var subtitleEl = overlay.querySelector("#alg-subtitle");
     var descEl = overlay.querySelector("#alg-desc");
+    var enterBtn = overlay.querySelector("#alg-enter-btn");
+    var tipEl = overlay.querySelector("#alg-tip");
 
     if (shouldShow) {
-      if (subtitleEl) {
-        subtitleEl.textContent = isPortrait
-          ? "LANDSCAPE & FULLSCREEN REQUIRED"
-          : "FULLSCREEN MODE REQUIRED";
-      }
-      if (descEl) {
-        descEl.textContent = isPortrait
-          ? "Rotate to landscape and enter fullscreen to play this game."
-          : "Fullscreen mode is required on mobile. Re-enter landscape fullscreen to continue.";
+      if (isAppleMobile) {
+        if (enterBtn) enterBtn.style.display = "none";
+        if (isIPhone) {
+          if (subtitleEl) {
+            subtitleEl.textContent = "ROTATE YOUR IPHONE TO LANDSCAPE";
+          }
+          if (descEl) {
+            descEl.textContent =
+              "Turn your phone sideways to play. If it won\u2019t rotate, make sure Portrait Orientation Lock is off in Control Center.";
+          }
+          if (tipEl) {
+            tipEl.textContent =
+              "Tip: In Safari, tap Page Settings \u2192 Hide Toolbar for extra screen space.";
+            tipEl.style.display = "block";
+          }
+        } else if (isIPad) {
+          if (subtitleEl) {
+            subtitleEl.textContent = "ROTATE YOUR IPAD TO LANDSCAPE";
+          }
+          if (descEl) {
+            descEl.textContent =
+              "Turn your iPad sideways to play. If it won\u2019t rotate, make sure Rotation Lock is off in Control Center.";
+          }
+          if (tipEl) {
+            tipEl.textContent = "";
+            tipEl.style.display = "none";
+          }
+        }
+      } else {
+        if (enterBtn) enterBtn.style.display = "";
+        if (tipEl) {
+          tipEl.textContent = "";
+          tipEl.style.display = "none";
+        }
+        if (subtitleEl) {
+          subtitleEl.textContent = isPortrait
+            ? "LANDSCAPE & FULLSCREEN REQUIRED"
+            : "FULLSCREEN MODE REQUIRED";
+        }
+        if (descEl) {
+          descEl.textContent = isPortrait
+            ? "Rotate to landscape and enter fullscreen to play this game."
+            : "Fullscreen mode is required on mobile. Re-enter landscape fullscreen to continue.";
+        }
       }
       overlay.classList.add("visible");
       overlay.setAttribute("aria-hidden", "false");
@@ -541,5 +612,6 @@
     },
     enter: enter,
     isMobileTouchDevice: isMobileTouchDevice,
+    isAppleMobileDevice: isAppleMobileDevice,
   };
 })(window);
