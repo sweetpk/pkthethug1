@@ -10,6 +10,9 @@
 <link rel="icon" type="image/png" sizes="32x32" href="../assets/images/PK-Logo-Light.png">
 <link rel="apple-touch-icon" href="../assets/images/PK-Logo-Light.png">
 <title>BOT BASH // Sky-Stadium 3D Arena Brawler</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Rubik:wght@500;600;700;800;900&display=swap" rel="stylesheet">
 <style>
   :root {
     --sl: env(safe-area-inset-left, 0px);
@@ -25,6 +28,8 @@
     --red: #ff3855;
     --lime: #32ff8a;
     --purple: #b85cff;
+    --font-display: "Lilita One", "Rubik", "Arial Black", sans-serif;
+    --font-ui: "Rubik", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   }
   * {
     box-sizing: border-box;
@@ -35,6 +40,11 @@
     user-select: none;
     -webkit-touch-callout: none;
   }
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    -webkit-font-smoothing: antialiased;
+  }
   html, body {
     position: fixed;
     inset: 0;
@@ -43,9 +53,12 @@
     overflow: hidden;
     background: #1c78e8;
     color: #fff;
-    font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+    font-family: var(--font-ui);
     touch-action: none;
     overscroll-behavior: none;
+  }
+  button, input, a {
+    font-family: inherit;
   }
   canvas#glCanvas {
     position: fixed;
@@ -111,11 +124,10 @@
     gap: 8px;
   }
   .bar-lbl {
-    font-size: 11px;
-    font-weight: 900;
-    font-style: italic;
+    font-size: 10.5px;
+    font-weight: 800;
     letter-spacing: 0.08em;
-    width: 46px;
+    width: 48px;
     color: #c2deff;
     text-shadow: 1.5px 1.5px 0 var(--ink);
   }
@@ -143,8 +155,9 @@
   }
   .bar-val {
     font-size: 11px;
-    font-weight: 900;
-    min-width: 46px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    min-width: 48px;
     text-align: right;
     color: #fff;
     text-shadow: 1.5px 1.5px 0 var(--ink);
@@ -209,9 +222,9 @@
     white-space: nowrap;
   }
   .stat-num {
-    font-size: 18px;
+    font-size: 17px;
     font-weight: 900;
-    font-style: italic;
+    font-variant-numeric: tabular-nums;
     color: #fff;
     line-height: 1.05;
     text-shadow: 2px 2px 0 var(--ink);
@@ -241,9 +254,9 @@
     display: flex;
     align-items: center;
     justify-content: center;
+    font-family: var(--font-display);
     font-size: 19px;
-    font-weight: 900;
-    font-style: italic;
+    font-weight: 400;
     color: var(--ink);
     box-shadow: 2px 2px 0 var(--ink);
   }
@@ -253,11 +266,11 @@
     align-items: flex-start;
   }
   .combo-count {
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 900;
-    font-style: italic;
+    font-variant-numeric: tabular-nums;
     color: var(--gold);
-    line-height: 1;
+    line-height: 1.05;
     text-shadow: 1.5px 1.5px 0 var(--ink);
   }
   .combo-sub {
@@ -310,14 +323,16 @@
     padding: 0 6px;
   }
   .boss-name {
-    font-size: 13px;
-    font-weight: 900;
-    font-style: italic;
-    letter-spacing: 0.08em;
+    font-family: var(--font-display);
+    font-size: 14px;
+    font-weight: 400;
+    font-style: normal;
+    letter-spacing: 0.06em;
     color: #ffe259;
     text-transform: uppercase;
-    -webkit-text-stroke: 1px var(--ink);
-    text-shadow: 2px 2px 0 var(--ink);
+    paint-order: stroke fill;
+    -webkit-text-stroke: 0.11em var(--ink);
+    text-shadow: 0 0.08em 0 var(--ink);
   }
   .boss-track {
     height: 16px;
@@ -415,7 +430,6 @@
     border: 3.5px solid var(--ink);
     color: var(--ink);
     font-weight: 900;
-    font-style: italic;
     text-transform: uppercase;
     display: flex;
     flex-direction: column;
@@ -487,35 +501,25 @@
     to { box-shadow: 4px 4px 0 var(--ink), 0 0 26px #ffd83b; }
   }
 
-  /* ==================== CLEAN STREAMLINED OVERLAYS (ZERO BLOAT) ==================== */
-  .overlay {
+  /* ==================== MULTI-STAGE GAME MENU SYSTEM ==================== */
+  #menuTopbar {
     position: fixed;
-    inset: 0;
-    z-index: 20;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    padding: calc(12px + var(--st)) calc(16px + var(--sr)) calc(12px + var(--sb)) calc(16px + var(--sl));
-    background: radial-gradient(circle at 50% 40%, rgba(16, 52, 118, 0.24) 0%, rgba(7, 15, 34, 0.72) 100%);
-    overflow-y: auto;
-  }
-  .overlay.active { display: flex; }
-
-  #menuOverlay {
-    flex-direction: column;
-    justify-content: space-between;
-  }
-  .menu-topbar {
-    width: min(980px, 100%);
+    top: calc(12px + var(--st));
+    left: calc(14px + var(--sl));
+    right: calc(14px + var(--sr));
+    z-index: 26;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    pointer-events: none;
   }
+  #menuTopbar.hidden { display: none; }
   .topbar-group {
     display: flex;
     align-items: center;
     gap: 8px;
+    pointer-events: auto;
   }
   .top-chip {
     display: inline-flex;
@@ -524,9 +528,9 @@
     background: rgba(14, 27, 56, 0.92);
     border: 2.5px solid var(--ink);
     border-radius: 99px;
-    padding: 6px 13px;
+    padding: 7px 14px;
     font-size: 11px;
-    font-weight: 900;
+    font-weight: 800;
     letter-spacing: 0.08em;
     color: #e8f2ff;
     text-decoration: none;
@@ -534,26 +538,49 @@
     box-shadow: 3px 3px 0 var(--ink);
     cursor: pointer;
     transition: transform 0.08s ease, border-color 0.12s ease;
+    white-space: nowrap;
   }
   .top-chip:hover { transform: translate(-1px, -1px); border-color: var(--cyan); }
+  .top-chip:active { transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--ink); }
   .top-chip.arcade-link {
     background: linear-gradient(180deg, #ffe264 0%, #ffb71b 100%);
     color: var(--ink);
   }
 
-  .hub-main {
-    width: min(980px, 100%);
-    display: grid;
-    grid-template-columns: 1.05fr 0.95fr;
-    gap: 22px;
+  .menu-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 16;
+    display: flex;
     align-items: center;
-    margin: auto 0;
+    justify-content: center;
+    padding: calc(58px + var(--st)) calc(18px + var(--sr)) calc(18px + var(--sb)) calc(18px + var(--sl));
+    overflow-y: auto;
+    animation: layerFadeIn 0.18s ease-out;
   }
-  .brand-hero {
+  .menu-layer.hidden { display: none; pointer-events: none; }
+  .menu-backdrop {
+    background: radial-gradient(circle at 50% 45%, rgba(12, 28, 62, 0.34), rgba(7, 15, 34, 0.72));
+  }
+  @keyframes layerFadeIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* STAGE 1: MAIN TITLE HUB */
+  #menuMain {
+    justify-content: flex-start;
+    align-items: center;
+    padding-left: clamp(20px, 6vw, 72px);
+    background: linear-gradient(90deg, rgba(10, 22, 48, 0.58) 0%, rgba(10, 22, 48, 0.18) 46%, rgba(10, 22, 48, 0.0) 76%);
+  }
+  .main-stack {
+    width: 100%;
+    max-width: 340px;
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 10px;
+    gap: 11px;
   }
   .tag-pill {
     display: inline-flex;
@@ -564,137 +591,48 @@
     border: 2px solid var(--cyan);
     padding: 4px 12px;
     border-radius: 99px;
-    font-size: 11px;
-    font-weight: 900;
+    font-size: 10.5px;
+    font-weight: 800;
     letter-spacing: 0.14em;
     text-transform: uppercase;
-    box-shadow: 3px 3px 0 rgba(0,0,0,0.5);
+    box-shadow: 3px 3px 0 rgba(0,0,0,0.45);
   }
-  .hero-title {
-    font-size: clamp(48px, 8vw, 84px);
-    font-weight: 900;
-    font-style: italic;
-    line-height: 0.9;
+  .game-title {
+    font-family: var(--font-display);
+    font-size: clamp(44px, 7.5vw, 74px);
+    font-weight: 400;
+    font-style: normal;
+    letter-spacing: 0.03em;
+    line-height: 0.94;
     color: #ffe45c;
-    -webkit-text-stroke: 3px var(--ink);
-    text-shadow: 6px 6px 0 var(--ink);
+    paint-order: stroke fill;
+    -webkit-text-stroke: 0.13em var(--ink);
+    text-shadow: 0 0.08em 0 var(--ink);
   }
-  .hero-title span { color: #36f3ff; }
-  .hero-tagline {
-    font-size: clamp(13px, 1.8vw, 15px);
-    font-weight: 800;
-    color: #eef6ff;
-    text-shadow: 2px 2px 0 var(--ink);
-    background: rgba(12, 24, 52, 0.82);
-    border: 2.5px solid var(--ink);
-    border-radius: 14px;
-    padding: 9px 14px;
-    box-shadow: 4px 4px 0 var(--ink);
-  }
-  .records-row {
+  .game-title span { color: #36f3ff; }
+  .record-strip {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-  }
-  .rec-chip {
-    background: rgba(18, 34, 70, 0.94);
-    border: 2.5px solid var(--ink);
-    border-radius: 99px;
-    padding: 5px 13px;
-    font-size: 11px;
-    font-weight: 900;
-    color: #c8e0ff;
-    box-shadow: 3px 3px 0 var(--ink);
-  }
-  .rec-chip b { color: var(--gold); }
-
-  .launch-card {
-    background: linear-gradient(180deg, rgba(24, 46, 92, 0.95) 0%, rgba(13, 25, 54, 0.97) 100%);
-    border: 3.5px solid var(--ink);
-    border-radius: 22px;
-    padding: 16px;
-    box-shadow: 8px 8px 0 var(--ink);
-    display: flex;
-    flex-direction: column;
-    gap: 11px;
-  }
-  .sec-label {
-    font-size: 10px;
-    font-weight: 900;
-    letter-spacing: 0.14em;
-    color: #96bef7;
-    text-transform: uppercase;
-  }
-  .skin-grid {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 7px;
-  }
-  .skin-btn {
-    background: #101e3c;
-    border: 2.5px solid var(--ink);
-    border-radius: 12px;
-    padding: 8px 4px;
-    display: flex;
-    flex-direction: column;
     align-items: center;
-    gap: 4px;
-    cursor: pointer;
-    color: #d2e6ff;
-    font-size: 10px;
-    font-weight: 900;
-    box-shadow: 2px 2px 0 var(--ink);
-    transition: transform 0.08s ease, border-color 0.1s ease;
-  }
-  .skin-btn small {
-    font-size: 8.5px;
-    color: #82a8e0;
-    font-weight: 800;
-  }
-  .skin-btn.active {
-    border-color: var(--gold);
-    background: #1e3a73;
-    color: var(--gold);
-    transform: translateY(-2px);
-  }
-  .skin-btn.active small { color: var(--cyan); }
-  .skin-swatch {
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
-    border: 2px solid var(--ink);
-  }
-
-  .mode-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-  }
-  .mode-btn {
-    background: #101e3c;
-    border: 2.5px solid var(--ink);
-    border-radius: 12px;
-    padding: 9px 10px;
-    color: #c2dafc;
+    gap: 10px;
     font-size: 11.5px;
-    font-weight: 900;
-    cursor: pointer;
-    text-align: left;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: #e2efff;
+    background: rgba(16, 33, 68, 0.92);
+    border: 2.5px solid var(--ink);
+    padding: 6px 13px;
+    border-radius: 99px;
     box-shadow: 3px 3px 0 var(--ink);
   }
-  .mode-btn span {
-    display: block;
-    font-size: 9.5px;
-    font-weight: 700;
-    color: #84a8de;
+  .record-strip b { color: var(--gold); }
+  .nav-stack {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
     margin-top: 2px;
   }
-  .mode-btn.active {
-    background: linear-gradient(180deg, #1f4991, #143266);
-    border-color: var(--cyan);
-    color: #fff;
-  }
-  .mode-btn.active span { color: var(--cyan); }
 
   .nav-btn {
     width: 100%;
@@ -702,35 +640,47 @@
     background: linear-gradient(180deg, #254b87 0%, #17305c 100%);
     color: #fff;
     border-radius: 14px;
-    padding: 11px 16px;
-    font-size: 13.5px;
-    font-weight: 900;
-    font-style: italic;
-    letter-spacing: 0.06em;
+    padding: 12px 16px;
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
     text-decoration: none;
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
     cursor: pointer;
     box-shadow: 4px 4px 0 var(--ink);
-    transition: transform 0.08s ease, box-shadow 0.08s ease;
+    transition: transform 0.08s ease, box-shadow 0.08s ease, background 0.12s ease;
   }
-  .nav-btn:hover { transform: translate(-2px, -2px); box-shadow: 6px 6px 0 var(--ink); }
+  .nav-btn:hover { transform: translate(-2px, -2px); box-shadow: 6px 6px 0 var(--ink); background: linear-gradient(180deg, #2e5ba3 0%, #1d3c73 100%); }
   .nav-btn:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--ink); }
   .nav-btn.primary {
     color: var(--ink);
-    font-size: 17px;
-    padding: 13px 18px;
+    font-size: 16px;
+    font-weight: 900;
+    padding: 14px 18px;
     background: linear-gradient(180deg, #fff488 0%, #ffd438 50%, #ff881b 100%);
   }
+  .nav-badge {
+    font-size: 10px;
+    font-weight: 800;
+    padding: 3px 8px;
+    border-radius: 99px;
+    background: rgba(10, 16, 32, 0.55);
+    color: var(--cyan);
+    border: 1.5px solid rgba(34, 242, 255, 0.45);
+    letter-spacing: 0.06em;
+  }
 
-  /* Modal Cards (Upgrades, Pause, Game Over) */
-  .modal-card {
-    width: min(740px, 95vw);
-    max-height: 90vh;
+  /* SUB-STAGE PANEL CARDS */
+  .panel-card {
+    width: 100%;
+    max-width: 540px;
+    max-height: calc(100dvh - 82px - var(--st) - var(--sb));
     overflow-y: auto;
-    background: linear-gradient(180deg, #1b3466 0%, #101f40 100%);
+    background: linear-gradient(180deg, #1b366a 0%, #102042 100%);
     border: 3.5px solid var(--ink);
     border-radius: 22px;
     padding: 18px 20px;
@@ -739,63 +689,376 @@
     flex-direction: column;
     gap: 12px;
   }
-  .modal-head {
+  .panel-head {
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    border-bottom: 2.5px solid rgba(10, 16, 32, 0.55);
+    justify-content: space-between;
+    gap: 10px;
     padding-bottom: 10px;
+    border-bottom: 2.5px solid rgba(10, 16, 32, 0.55);
   }
-  .modal-title {
-    font-size: clamp(22px, 4vw, 30px);
-    font-weight: 900;
-    font-style: italic;
+  .panel-title {
+    font-family: var(--font-display);
+    font-size: clamp(22px, 3.8vw, 28px);
+    font-weight: 400;
+    font-style: normal;
+    letter-spacing: 0.04em;
     color: var(--gold);
-    -webkit-text-stroke: 1.5px var(--ink);
-    text-shadow: 3px 3px 0 var(--ink);
+    paint-order: stroke fill;
+    -webkit-text-stroke: 0.13em var(--ink);
+    text-shadow: 0 0.08em 0 var(--ink);
+    text-transform: uppercase;
+    line-height: 1.05;
+  }
+  .back-btn {
+    border: 2.5px solid var(--ink);
+    background: #234785;
+    color: #fff;
+    border-radius: 10px;
+    padding: 7px 13px;
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    cursor: pointer;
+    box-shadow: 3px 3px 0 var(--ink);
+    white-space: nowrap;
+  }
+  .back-btn:hover { background: #2d5aa6; }
+  .back-btn:active { transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--ink); }
+
+  .sec-label {
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    color: #96bef7;
+    text-transform: uppercase;
   }
 
-  /* Upgrade Draft Cards */
+  /* STAGE 2A: PLAY / CIRCUIT SELECT */
+  .mode-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .mode-btn {
+    background: #101e3c;
+    border: 2.5px solid var(--ink);
+    border-radius: 14px;
+    padding: 12px;
+    color: #c2dafc;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+    text-align: left;
+    box-shadow: 3px 3px 0 var(--ink);
+    transition: transform 0.08s ease, border-color 0.12s ease;
+  }
+  .mode-btn:hover { border-color: rgba(34, 242, 255, 0.55); }
+  .mode-btn span {
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    color: #84a8de;
+    margin-top: 4px;
+    line-height: 1.3;
+  }
+  .mode-btn.active {
+    background: linear-gradient(180deg, #1f4991, #143266);
+    border-color: var(--cyan);
+    color: #fff;
+  }
+  .mode-btn.active span { color: var(--cyan); }
+
+  .loadout-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: #0d1936;
+    border: 2.5px solid var(--ink);
+    border-radius: 14px;
+    padding: 10px 12px;
+    box-shadow: 3px 3px 0 var(--ink);
+  }
+  .loadout-info {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .loadout-meta {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .loadout-meta strong {
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--gold);
+  }
+  .loadout-meta span {
+    font-size: 11px;
+    font-weight: 600;
+    color: #9ec2f7;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* STAGE 2B: BOT HANGAR (RIGHT-DOCKED TO SHOWCASE LIVE 3D BOT) */
+  #menuHangar {
+    justify-content: flex-end;
+    padding-right: clamp(16px, 5vw, 56px);
+    background: linear-gradient(270deg, rgba(10, 22, 48, 0.56) 0%, rgba(10, 22, 48, 0.16) 48%, rgba(10, 22, 48, 0.0) 76%);
+  }
+  #menuHangar .panel-card { max-width: 420px; }
+
+  .skin-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .skin-btn {
+    background: #101e3c;
+    border: 2.5px solid var(--ink);
+    border-radius: 12px;
+    padding: 9px 10px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    cursor: pointer;
+    color: #d2e6ff;
+    text-align: left;
+    box-shadow: 3px 3px 0 var(--ink);
+    transition: transform 0.08s ease, border-color 0.1s ease;
+  }
+  .skin-btn-meta {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .skin-btn strong {
+    font-size: 11.5px;
+    font-weight: 800;
+  }
+  .skin-btn small {
+    font-size: 9.5px;
+    color: #82a8e0;
+    font-weight: 700;
+  }
+  .skin-btn.active {
+    border-color: var(--gold);
+    background: linear-gradient(180deg, #214380, #162e5c);
+    color: var(--gold);
+    transform: translateY(-2px);
+  }
+  .skin-btn.active small { color: var(--cyan); }
+  .skin-swatch {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    border: 2px solid var(--ink);
+    flex-shrink: 0;
+  }
+
+  .dossier-box {
+    background: #0d1936;
+    border: 2.5px solid var(--ink);
+    border-radius: 14px;
+    padding: 11px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .dossier-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .dossier-top strong {
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--gold);
+  }
+  .dossier-top span {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--cyan);
+  }
+  .stat-bars {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .sbar-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 10px;
+    font-weight: 800;
+    color: #9ec2f7;
+  }
+  .sbar-row span { width: 46px; }
+  .sbar-track {
+    flex: 1;
+    height: 7px;
+    border-radius: 99px;
+    background: #070e20;
+    border: 1.5px solid var(--ink);
+    overflow: hidden;
+  }
+  .sbar-fill {
+    height: 100%;
+    border-radius: 99px;
+    background: linear-gradient(90deg, var(--cyan), var(--gold));
+    transition: width 0.2s ease;
+  }
+
+  /* STAGE 2C: CONTROLS */
+  .ctrl-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .ctrl-cell {
+    background: #0d1936;
+    border: 2px solid var(--ink);
+    border-radius: 12px;
+    padding: 10px 11px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #d6e8ff;
+    line-height: 1.38;
+  }
+  .ctrl-cell b {
+    display: block;
+    color: var(--gold);
+    font-size: 11px;
+    font-weight: 800;
+    margin-bottom: 3px;
+    letter-spacing: 0.06em;
+  }
+  .tip-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .tip-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    background: #0d1936;
+    border: 2px solid var(--ink);
+    border-radius: 10px;
+    padding: 7px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #d6e8ff;
+  }
+  .tip-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    border: 1.5px solid var(--ink);
+    flex-shrink: 0;
+  }
+  .tip-row b { color: #fff; font-weight: 800; min-width: 96px; }
+
+  /* STAGE 2D: SETTINGS */
+  .set-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .set-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: #0d1936;
+    border: 2px solid var(--ink);
+    border-radius: 12px;
+    padding: 9px 12px;
+    font-size: 12.5px;
+    font-weight: 800;
+    color: #e6f2ff;
+  }
+  .set-ctrl {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .vol-slider {
+    width: 116px;
+    accent-color: var(--cyan);
+    cursor: pointer;
+  }
+  .set-val {
+    min-width: 34px;
+    text-align: right;
+    font-size: 11.5px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: var(--gold);
+  }
+  .seg-group { display: flex; gap: 5px; }
+  .seg-btn {
+    border: 2px solid var(--ink);
+    background: #1a3363;
+    color: #cfe4ff;
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 11px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+  .seg-btn.active {
+    background: var(--cyan);
+    color: var(--ink);
+  }
+
+  /* UPGRADE DRAFT CARDS */
   .draft-grid {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 12px;
+    gap: 11px;
   }
   .up-card {
     background: linear-gradient(180deg, #162b56 0%, #0e1b38 100%);
     border: 3px solid var(--ink);
     border-radius: 16px;
-    padding: 14px 12px;
+    padding: 13px 11px;
     display: flex;
     flex-direction: column;
     align-items: center;
     text-align: center;
-    gap: 8px;
+    gap: 7px;
     cursor: pointer;
     box-shadow: 5px 5px 0 var(--ink);
     transition: transform 0.12s ease, border-color 0.12s ease;
   }
   .up-card:hover {
-    transform: translateY(-5px);
+    transform: translateY(-4px);
     border-color: var(--cyan);
     background: linear-gradient(180deg, #21407c 0%, #142752 100%);
   }
   .up-icon {
-    width: 52px;
-    height: 52px;
-    border-radius: 14px;
+    width: 48px;
+    height: 48px;
+    border-radius: 13px;
     border: 2.5px solid var(--ink);
     background: #102145;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 26px;
+    font-size: 24px;
     box-shadow: 3px 3px 0 var(--ink);
   }
   .up-tag {
     font-size: 9.5px;
-    font-weight: 900;
-    letter-spacing: 0.14em;
+    font-weight: 800;
+    letter-spacing: 0.12em;
     padding: 2px 9px;
     border-radius: 99px;
     background: var(--ink);
@@ -803,32 +1066,97 @@
     text-transform: uppercase;
   }
   .up-name {
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 900;
-    font-style: italic;
     color: var(--gold);
   }
   .up-desc {
     font-size: 11.5px;
-    font-weight: 700;
+    font-weight: 600;
     color: #cde2ff;
     line-height: 1.35;
   }
 
-  @media (max-height: 520px) {
-    .hub-main { gap: 12px; }
-    .hero-title { font-size: clamp(34px, 6vw, 52px); }
-    .hero-tagline { padding: 6px 10px; font-size: 11.5px; }
-    .launch-card { padding: 11px 13px; gap: 8px; }
-    .nav-btn.primary { padding: 10px 14px; font-size: 15px; }
-    .desktop-controls-strip { display: none !important; }
-    .bars-card { min-width: 175px; padding: 5px 9px; }
-    .wave-banner-card { padding: 5px 11px; gap: 10px; }
-    .stat-num { font-size: 15px; }
+  /* GAME OVER SUMMARY */
+  .stat-trio {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    width: 100%;
   }
-  @media (max-width: 720px) {
-    .hub-main, .draft-grid { grid-template-columns: 1fr; }
+  .stat-box {
+    background: #0d1936;
+    border: 2px solid var(--ink);
+    border-radius: 12px;
+    padding: 9px 6px;
+    text-align: center;
+  }
+  .stat-box span { display: block; font-size: 9.5px; font-weight: 800; color: #96bef7; letter-spacing: 0.1em; }
+  .stat-box b { font-size: 18px; font-weight: 900; font-variant-numeric: tabular-nums; color: var(--gold); }
+
+  /* ==================== MOBILE & LANDSCAPE RESPONSIVE ==================== */
+  @media (max-width: 760px) {
+    .mode-grid, .ctrl-grid, .draft-grid { grid-template-columns: 1fr; }
+    .stat-trio { grid-template-columns: repeat(2, 1fr); }
+    .up-card { flex-direction: row; text-align: left; padding: 10px 12px; }
+    #menuMain { justify-content: center; padding-left: 18px; background: rgba(10, 22, 48, 0.42); }
+    #menuHangar { justify-content: center; padding-right: 18px; align-items: flex-end; }
     .desktop-controls-strip { display: none !important; }
+  }
+  @media (max-height: 500px) {
+    #menuTopbar { top: calc(8px + var(--st)); }
+    .top-chip { padding: 5px 11px; font-size: 10px; }
+    .menu-layer { padding: calc(44px + var(--st)) calc(14px + var(--sr)) calc(8px + var(--sb)) calc(14px + var(--sl)); }
+    #menuPause, #upgradeOverlay, #gameOverOverlay { padding: calc(10px + var(--st)) calc(14px + var(--sr)) calc(10px + var(--sb)) calc(14px + var(--sl)); }
+    .main-stack { max-width: 295px; gap: 7px; }
+    .game-title { font-size: clamp(34px, 6vw, 48px); }
+    .record-strip { padding: 4px 10px; font-size: 10.5px; gap: 7px; }
+    .nav-stack { gap: 6px; }
+    .nav-btn { padding: 8px 12px; font-size: 12px; border-radius: 11px; }
+    .nav-btn.primary { padding: 9px 14px; font-size: 13.5px; }
+    .panel-card { padding: 11px 13px; gap: 7px; max-height: calc(100dvh - 54px - var(--st) - var(--sb)); }
+    #menuPause .panel-card, #upgradeOverlay .panel-card, #gameOverOverlay .panel-card {
+      max-height: calc(100dvh - 22px - var(--st) - var(--sb));
+    }
+    #menuPause .panel-card { max-width: 440px; }
+    #menuPause .nav-stack {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    #menuPause .nav-btn.primary, #menuPause a.nav-btn { grid-column: 1 / -1; }
+    .panel-head { padding-bottom: 6px; }
+    .panel-title { font-size: 19px; }
+    #menuHangar { justify-content: flex-end; align-items: center; padding-right: calc(14px + var(--sr)); }
+    #menuHangar .panel-card { max-width: min(54vw, 410px); padding: 10px 12px; gap: 6px; }
+    #menuHangar .skin-grid { gap: 6px; }
+    .skin-btn { padding: 5px 8px; }
+    .skin-swatch { width: 20px; height: 20px; }
+    .dossier-box { padding: 7px 9px; gap: 4px; }
+    .dossier-top span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .stat-bars { gap: 4px; }
+    .sbar-track { height: 6px; }
+    .mode-grid { grid-template-columns: 1fr 1fr; }
+    .mode-btn { padding: 8px 10px; font-size: 11.5px; }
+    .mode-btn span { font-size: 9.5px; }
+    .ctrl-grid { grid-template-columns: repeat(2, 1fr); }
+    .ctrl-cell { padding: 7px 9px; font-size: 10.5px; }
+    .set-row { padding: 6px 10px; font-size: 11.5px; }
+    .draft-grid { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .up-card { flex-direction: column; text-align: center; padding: 9px 8px; gap: 5px; }
+    .up-icon { width: 38px; height: 38px; font-size: 19px; }
+    .stat-trio { grid-template-columns: repeat(4, 1fr); }
+    .desktop-controls-strip { display: none !important; }
+    .hud-top { gap: 6px; }
+    .bars-card { min-width: 162px; padding: 5px 8px; gap: 4px; }
+    .bar-lbl { width: 40px; font-size: 9.5px; }
+    .bar-val { min-width: 40px; font-size: 10px; }
+    .wave-banner-card { padding: 5px 10px; gap: 8px; }
+    .stat-num { font-size: 14px; }
+    .combo-card { padding: 5px 9px; gap: 7px; }
+    .rank-badge { width: 30px; height: 30px; font-size: 16px; }
+    .combo-count { font-size: 12.5px; }
+    .icon-btn { width: 34px; height: 34px; font-size: 15px; border-radius: 10px; }
   }
 </style>
 </head>
@@ -948,122 +1276,256 @@
   </div>
 </div>
 
-<!-- ==================== CLEAN STREAMLINED MAIN MENU ==================== -->
-<div class="overlay active" id="menuOverlay">
-  <div class="menu-topbar">
-    <div class="topbar-group">
-      <a class="top-chip arcade-link" href="../games.html">&#8592; ARCADE</a>
-    </div>
-    <div class="topbar-group">
-      <button class="top-chip" id="btnMenuSound">&#128266; AUDIO ON</button>
-      <button class="top-chip" id="btnMenuFullscreen">&#9974; FULLSCREEN</button>
-    </div>
+<!-- ==================== PERSISTENT MENU TOPBAR ==================== -->
+<div id="menuTopbar">
+  <div class="topbar-group">
+    <a class="top-chip arcade-link" href="../games.html">&#8592; ARCADE</a>
   </div>
-
-  <div class="hub-main">
-    <div class="brand-hero">
-      <div class="tag-pill">&#9889; SKY-COLOSSEUM // 3D ARENA BRAWLER</div>
-      <h1 class="hero-title">BOT <span>BASH</span></h1>
-      <p class="hero-tagline">
-        Chain 4-hit combos, parry enemy lunges, punt ticking bomb-bots, and hurl dazed challengers off the flying sky stadium!
-      </p>
-      <div class="records-row">
-        <div class="rec-chip">BEST <b id="menuBestScore">0</b></div>
-        <div class="rec-chip">WAVE <b id="menuBestWave">0</b></div>
-        <div class="rec-chip">K.O.s <b id="menuTotalKOs">0</b></div>
-      </div>
-    </div>
-
-    <div class="launch-card">
-      <span class="sec-label">SELECT FIGHTER CHASSIS</span>
-      <div class="skin-grid" id="skinGrid">
-        <button class="skin-btn active" data-skin="cobalt">
-          <span class="skin-swatch" style="background:linear-gradient(135deg,#22d4ff,#1e5bff)"></span>
-          <span>COBALT-7</span>
-          <small>+15% COMBO</small>
-        </button>
-        <button class="skin-btn" data-skin="ASTRO">
-          <span class="skin-swatch" style="background:linear-gradient(135deg,#ffffff,#ff6b2b)"></span>
-          <span>ASTRO-X</span>
-          <small>+25% DASH</small>
-        </button>
-        <button class="skin-btn" data-skin="BUMBLE">
-          <span class="skin-swatch" style="background:linear-gradient(135deg,#ffe033,#232733)"></span>
-          <span>STINGER</span>
-          <small>+25% KNOCK</small>
-        </button>
-        <button class="skin-btn" data-skin="NEON">
-          <span class="skin-swatch" style="background:linear-gradient(135deg,#ff2e93,#7928ca)"></span>
-          <span>HYPERION</span>
-          <small>+30% HYPER</small>
-        </button>
-      </div>
-
-      <span class="sec-label">ARENA CIRCUIT</span>
-      <div class="mode-grid">
-        <button class="mode-btn active" data-mode="championship">
-          CHAMPIONSHIP
-          <span>10 Waves + Goliath Boss</span>
-        </button>
-        <button class="mode-btn" data-mode="endless">
-          ENDLESS OVERDRIVE
-          <span>Infinite Waves &amp; Drafts</span>
-        </button>
-      </div>
-
-      <button class="nav-btn primary" id="btnStartGame">
-        <span>DROP IN &amp; BASH!</span>
-        <span>&#9654;</span>
-      </button>
-    </div>
+  <div class="topbar-group">
+    <button type="button" class="top-chip" id="btnMenuSound">&#128266; AUDIO ON</button>
+    <button type="button" class="top-chip" id="btnMenuFullscreen">&#9974; FULLSCREEN</button>
   </div>
-  <div></div>
 </div>
 
-<!-- ==================== UPGRADE DRAFT OVERLAY ==================== -->
-<div class="overlay" id="upgradeOverlay">
-  <div class="modal-card">
-    <div class="modal-head">
+<!-- ==================== LAYER 1: MAIN TITLE HUB ==================== -->
+<div class="menu-layer" id="menuMain">
+  <div class="main-stack">
+    <div class="tag-pill">&#9889; SKY-COLOSSEUM</div>
+    <h1 class="game-title">BOT <span>BASH</span></h1>
+    <div class="record-strip">
+      <span>BEST <b id="menuBestScore">0</b></span>
+      <span>&bull;</span>
+      <span>WAVE <b id="menuBestWave">0</b></span>
+      <span>&bull;</span>
+      <span>K.O.s <b id="menuTotalKOs">0</b></span>
+    </div>
+    <div class="nav-stack">
+      <button type="button" class="nav-btn primary" id="btnOpenPlay"><span>PLAY</span><span>&#9654;</span></button>
+      <button type="button" class="nav-btn" id="btnOpenHangar">
+        <span>BOT HANGAR</span>
+        <span class="nav-badge" id="navHangarBot">COBALT-7</span>
+      </button>
+      <button type="button" class="nav-btn" id="btnOpenControls"><span>CONTROLS</span><span>&#9656;</span></button>
+      <button type="button" class="nav-btn" id="btnOpenSettings"><span>SETTINGS</span><span>&#9656;</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== LAYER 2A: ARENA CIRCUIT SELECT ==================== -->
+<div class="menu-layer menu-backdrop hidden" id="menuPlay">
+  <div class="panel-card" style="max-width:560px">
+    <div class="panel-head">
+      <h2 class="panel-title">SELECT CIRCUIT</h2>
+      <button type="button" class="back-btn" id="btnBackPlay">&#8592; BACK</button>
+    </div>
+
+    <span class="sec-label">CHOOSE ARENA MODE</span>
+    <div class="mode-grid">
+      <button type="button" class="mode-btn active" data-mode="championship">
+        CHAMPIONSHIP
+        <span>10 escalating waves ending with Goliath MK-IX Boss.</span>
+      </button>
+      <button type="button" class="mode-btn" data-mode="endless">
+        ENDLESS OVERDRIVE
+        <span>Infinite waves, drafts, and scaling bosses.</span>
+      </button>
+    </div>
+
+    <span class="sec-label">ACTIVE FIGHTER</span>
+    <div class="loadout-bar">
+      <div class="loadout-info">
+        <span class="skin-swatch" id="playBotSwatch" style="background:linear-gradient(135deg,#22d4ff,#1e5bff)"></span>
+        <div class="loadout-meta">
+          <strong id="playBotName">COBALT-7</strong>
+          <span id="playBotPerk">15% faster 4-hit combo cadence</span>
+        </div>
+      </div>
+      <button type="button" class="back-btn" id="btnPlayToHangar">CHANGE BOT</button>
+    </div>
+
+    <button type="button" class="nav-btn primary" id="btnStartGame">
+      <span>DROP IN &amp; BASH!</span>
+      <span>&#9654;</span>
+    </button>
+  </div>
+</div>
+
+<!-- ==================== LAYER 2B: BOT HANGAR (LIVE 3D SHOWCASE) ==================== -->
+<div class="menu-layer hidden" id="menuHangar">
+  <div class="panel-card">
+    <div class="panel-head">
+      <h2 class="panel-title">BOT HANGAR</h2>
+      <button type="button" class="back-btn" id="btnBackHangar">&#8592; BACK</button>
+    </div>
+
+    <span class="sec-label">CHOOSE CHASSIS</span>
+    <div class="skin-grid" id="skinGrid">
+      <button type="button" class="skin-btn active" data-skin="cobalt">
+        <span class="skin-swatch" style="background:linear-gradient(135deg,#22d4ff,#1e5bff)"></span>
+        <div class="skin-btn-meta">
+          <strong>COBALT-7</strong>
+          <small>+15% COMBO</small>
+        </div>
+      </button>
+      <button type="button" class="skin-btn" data-skin="ASTRO">
+        <span class="skin-swatch" style="background:linear-gradient(135deg,#ffffff,#ff6b2b)"></span>
+        <div class="skin-btn-meta">
+          <strong>ASTRO-X</strong>
+          <small>+25% DASH</small>
+        </div>
+      </button>
+      <button type="button" class="skin-btn" data-skin="BUMBLE">
+        <span class="skin-swatch" style="background:linear-gradient(135deg,#ffe033,#232733)"></span>
+        <div class="skin-btn-meta">
+          <strong>STINGER</strong>
+          <small>+25% KNOCK</small>
+        </div>
+      </button>
+      <button type="button" class="skin-btn" data-skin="NEON">
+        <span class="skin-swatch" style="background:linear-gradient(135deg,#ff2e93,#7928ca)"></span>
+        <div class="skin-btn-meta">
+          <strong>HYPERION</strong>
+          <small>+30% HYPER</small>
+        </div>
+      </button>
+    </div>
+
+    <div class="dossier-box">
+      <div class="dossier-top">
+        <strong id="dossierName">COBALT-7</strong>
+        <span id="dossierPerk">15% faster 4-hit combo cadence</span>
+      </div>
+      <div class="stat-bars">
+        <div class="sbar-row"><span>POWER</span><div class="sbar-track"><div class="sbar-fill" id="statPower" style="width:78%"></div></div></div>
+        <div class="sbar-row"><span>SPEED</span><div class="sbar-track"><div class="sbar-fill" id="statSpeed" style="width:88%"></div></div></div>
+        <div class="sbar-row"><span>HYPER</span><div class="sbar-track"><div class="sbar-fill" id="statHyper" style="width:75%"></div></div></div>
+      </div>
+    </div>
+
+    <button type="button" class="nav-btn primary" id="btnHangarPlay">
+      <span id="btnHangarPlayLbl">DEPLOY COBALT-7</span>
+      <span>&#9654;</span>
+    </button>
+  </div>
+</div>
+
+<!-- ==================== LAYER 2C: CONTROLS (SHARED MAIN & PAUSE) ==================== -->
+<div class="menu-layer menu-backdrop hidden" id="menuControls">
+  <div class="panel-card" style="max-width:560px">
+    <div class="panel-head">
+      <h2 class="panel-title">CONTROLS</h2>
+      <button type="button" class="back-btn" id="btnBackControls">&#8592; BACK</button>
+    </div>
+    <div class="ctrl-grid">
+      <div class="ctrl-cell"><b>MOVE &amp; DASH</b>WASD / Arrows or Left Stick &bull; Space / Shift to Jet Dash</div>
+      <div class="ctrl-cell"><b>4-HIT COMBO</b>Click / J or BASH &bull; Punch mid-dash for Meteor Lariat</div>
+      <div class="ctrl-cell"><b>GRAB &amp; YEET</b>Right-Click / E or GRAB &bull; Hoist props or dazed bots</div>
+      <div class="ctrl-cell"><b>HYPER CYCLONE</b>Q / R or HYPER at 100% &bull; Arena-clearing shockwave</div>
+    </div>
+    <div class="tip-list">
+      <div class="tip-row"><span class="tip-dot" style="background:#22f2ff"></span><b>CLASH PARRY</b><span>Punch right as an enemy strikes to stun &amp; deflect lasers.</span></div>
+      <div class="tip-row"><span class="tip-dot" style="background:#ffd83b"></span><b>BOMB PUNT</b><span>Punch ticking Bomb-Bots to launch them into enemy crowds.</span></div>
+      <div class="tip-row"><span class="tip-dot" style="background:#32ff8a"></span><b>OVERCHARGE</b><span>Fight inside the center reactor ring for 2.5x Hyper charge.</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== LAYER 2D: SETTINGS (SHARED MAIN & PAUSE) ==================== -->
+<div class="menu-layer menu-backdrop hidden" id="menuSettings">
+  <div class="panel-card" style="max-width:460px">
+    <div class="panel-head">
+      <h2 class="panel-title">SETTINGS</h2>
+      <button type="button" class="back-btn" id="btnBackSettings">&#8592; BACK</button>
+    </div>
+    <div class="set-list">
+      <div class="set-row">
+        <span>AUDIO VOLUME</span>
+        <div class="set-ctrl">
+          <input type="range" min="0" max="100" value="76" class="vol-slider" id="setVolumeSlider">
+          <span class="set-val" id="setVolVal">76%</span>
+          <button type="button" class="seg-btn active" id="btnSetMute">ON</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <span>CAMERA SHAKE</span>
+        <div class="seg-group" id="shakeSeg">
+          <button type="button" class="seg-btn active" data-shake="full">FULL</button>
+          <button type="button" class="seg-btn" data-shake="reduced">SOFT</button>
+          <button type="button" class="seg-btn" data-shake="off">OFF</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <span>TOUCH HUD</span>
+        <div class="seg-group" id="touchSeg">
+          <button type="button" class="seg-btn active" data-touch="auto">AUTO</button>
+          <button type="button" class="seg-btn" data-touch="touch">ON</button>
+          <button type="button" class="seg-btn" data-touch="desktop">OFF</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <span>FULLSCREEN</span>
+        <div class="seg-group" id="fsSeg">
+          <button type="button" class="seg-btn" data-fs="1">ON</button>
+          <button type="button" class="seg-btn active" data-fs="0">OFF</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <span>RECORDS</span>
+        <button type="button" class="seg-btn" id="btnResetRecords">RESET SCORES</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== LAYER 3: PAUSE MENU ==================== -->
+<div class="menu-layer menu-backdrop hidden" id="menuPause">
+  <div class="panel-card" style="max-width:380px">
+    <div class="panel-head">
+      <h2 class="panel-title">PAUSED</h2>
+      <span class="sec-label" id="pauseWaveLbl" style="color:var(--cyan)">WAVE 1</span>
+    </div>
+    <div class="nav-stack">
+      <button type="button" class="nav-btn primary" id="btnResume"><span>RESUME BRAWL</span><span>&#9654;</span></button>
+      <button type="button" class="nav-btn" id="btnPauseSettings"><span>SETTINGS</span><span>&#9656;</span></button>
+      <button type="button" class="nav-btn" id="btnPauseControls"><span>CONTROLS</span><span>&#9656;</span></button>
+      <button type="button" class="nav-btn" id="btnRestartPause"><span>RESTART RUN</span><span>&#8635;</span></button>
+      <button type="button" class="nav-btn" id="btnQuitMenu"><span>MAIN MENU</span><span>&#8962;</span></button>
+      <a class="nav-btn" href="../games.html"><span>EXIT TO ARCADE</span><span>&#8599;</span></a>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== LAYER 4: UPGRADE DRAFT OVERLAY ==================== -->
+<div class="menu-layer menu-backdrop hidden" id="upgradeOverlay">
+  <div class="panel-card" style="max-width:740px">
+    <div class="panel-head">
       <div>
         <div class="sec-label" id="upWaveSub">WAVE CLEARED // SELECT AUGMENTATION</div>
-        <h2 class="modal-title">POWER UP YOUR BOT</h2>
+        <h2 class="panel-title">POWER UP YOUR BOT</h2>
       </div>
-      <div class="rec-chip">REPAIRED <b style="color:#32ff8a">+35% HP</b></div>
+      <span class="nav-badge" style="color:#32ff8a;border-color:#32ff8a">+35% HP REPAIRED</span>
     </div>
     <div class="draft-grid" id="draftGrid"></div>
   </div>
 </div>
 
-<!-- ==================== PAUSE OVERLAY ==================== -->
-<div class="overlay" id="pauseOverlay">
-  <div class="modal-card" style="max-width:420px">
-    <div class="modal-head">
-      <h2 class="modal-title">PAUSED</h2>
-    </div>
-    <button class="nav-btn primary" id="btnResume"><span>RESUME BRAWL</span><span>&#9654;</span></button>
-    <button class="nav-btn" id="btnRestartPause"><span>RESTART RUN</span><span>&#8635;</span></button>
-    <button class="nav-btn" id="btnToggleShake"><span>CAMERA SHAKE: <b id="lblShake">FULL</b></span><span>&#9881;</span></button>
-    <button class="nav-btn" id="btnToggleTouch"><span>TOUCH HUD: <b id="lblTouch">AUTO</b></span><span>&#128241;</span></button>
-    <button class="nav-btn" id="btnQuitMenu"><span>MAIN MENU</span><span>&#8962;</span></button>
-    <a class="nav-btn" href="../games.html"><span>EXIT TO ARCADE</span><span>&#8599;</span></a>
-  </div>
-</div>
-
-<!-- ==================== GAME OVER / VICTORY OVERLAY ==================== -->
-<div class="overlay" id="gameOverOverlay">
-  <div class="modal-card" style="max-width:460px;text-align:center;align-items:center">
+<!-- ==================== LAYER 5: GAME OVER / VICTORY OVERLAY ==================== -->
+<div class="menu-layer menu-backdrop hidden" id="gameOverOverlay">
+  <div class="panel-card" style="max-width:480px;text-align:center;align-items:center">
     <div class="tag-pill" id="goBadge">RUN COMPLETE</div>
-    <h2 class="modal-title" id="goTitle" style="font-size:36px">SKY CHAMPION!</h2>
-    <p id="goSubtitle" style="font-size:13px;font-weight:800;color:#d0e4ff">You conquered the Sky Colosseum!</p>
-    <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;width:100%">
-      <div class="cel-card"><span class="stat-lbl">SCORE</span><div class="stat-num gold" id="goScore">0</div></div>
-      <div class="cel-card"><span class="stat-lbl">WAVE</span><div class="stat-num cyan" id="goWave">0</div></div>
-      <div class="cel-card"><span class="stat-lbl">K.O.s</span><div class="stat-num" id="goKills">0</div></div>
-      <div class="cel-card"><span class="stat-lbl">MAX COMBO</span><div class="stat-num gold" id="goCombo">0</div></div>
+    <h2 class="panel-title" id="goTitle" style="font-size:clamp(28px,5vw,38px)">SKY CHAMPION!</h2>
+    <p id="goSubtitle" style="font-size:12.5px;font-weight:700;color:#d0e4ff">You conquered the Sky Colosseum!</p>
+    <div class="stat-trio">
+      <div class="stat-box"><span>SCORE</span><b id="goScore">0</b></div>
+      <div class="stat-box"><span>WAVE</span><b id="goWave" style="color:var(--cyan)">0</b></div>
+      <div class="stat-box"><span>K.O.s</span><b id="goKills" style="color:#fff">0</b></div>
+      <div class="stat-box"><span>MAX COMBO</span><b id="goCombo">0</b></div>
     </div>
-    <button class="nav-btn primary" id="btnRetry"><span>PLAY AGAIN</span><span>&#9654;</span></button>
-    <button class="nav-btn" id="btnGoMenu"><span>MAIN MENU</span><span>&#8962;</span></button>
-    <a class="nav-btn" href="../games.html"><span>EXIT TO ARCADE</span><span>&#8599;</span></a>
+    <div class="nav-stack">
+      <button type="button" class="nav-btn primary" id="btnRetry"><span>PLAY AGAIN</span><span>&#9654;</span></button>
+      <button type="button" class="nav-btn" id="btnGoMenu"><span>MAIN MENU</span><span>&#8962;</span></button>
+      <a class="nav-btn" href="../games.html"><span>EXIT TO ARCADE</span><span>&#8599;</span></a>
+    </div>
   </div>
 </div>
 
@@ -2178,7 +2640,16 @@
     boss:    { name: 'GOLIATH MK-IX', hp: 1050, speed: 5.8, scale: 2.15, mass: 4.0, score: 2500, body: [0.92, 0.16, 0.28], limb: [1.0, 0.76, 0.18], head: [0.24, 0.28, 0.38] }
   };
 
+  const CHASSIS_META = {
+    cobalt: { name: 'COBALT-7', grad: 'linear-gradient(135deg,#22d4ff,#1e5bff)', perk: '15% faster 4-hit combo cadence', power: 78, speed: 88, hyper: 75 },
+    ASTRO:  { name: 'ASTRO-X',  grad: 'linear-gradient(135deg,#ffffff,#ff6b2b)', perk: '+25% dash speed & Meteor Lariat damage', power: 80, speed: 98, hyper: 75 },
+    BUMBLE: { name: 'STINGER',  grad: 'linear-gradient(135deg,#ffe033,#232733)', perk: '+25% knockback force & 115 base Armor HP', power: 98, speed: 72, hyper: 70 },
+    NEON:   { name: 'HYPERION', grad: 'linear-gradient(135deg,#ff2e93,#7928ca)', perk: '+30% Hyper charge & lightning finisher', power: 76, speed: 82, hyper: 100 }
+  };
+
   let gameState = 'MENU';
+  let activeMenuLayer = 'menuMain';
+  const menuBackStack = [];
   let gameTime = 0;
   let runTimer = 300;
   let hitstopTimer = 0;
@@ -2206,9 +2677,9 @@
   ];
 
   const player = {
-    x: 0, y: 0, z: 4,
+    x: 0, y: 0, z: 0,
     vx: 0, vy: 0, vz: 0,
-    yaw: Math.PI,
+    yaw: 0,
     hp: 100, maxHp: 100,
     hyper: 0,
     score: 0,
@@ -3613,11 +4084,36 @@
     M4.perspective(matProj, fov, aspect, 0.5, 480.0);
 
     if (gameState === 'MENU') {
-      const orbitA = gameTime * 0.26;
-      camPos[0] = Math.sin(orbitA) * 26.5;
-      camPos[1] = 14.5 + Math.sin(gameTime * 0.7) * 1.2;
-      camPos[2] = Math.cos(orbitA) * 26.5;
-      camTarget[0] = 0; camTarget[1] = 1.4; camTarget[2] = -2.0;
+      const camEase = clamp(rawDt * 6.5, 0, 1);
+      if (activeMenuLayer === 'menuHangar') {
+        player.x = 0; player.y = 0; player.z = 0;
+        player.yaw = gameTime * 0.65;
+        player.attackTimer = Math.max(0, player.attackTimer - rawDt);
+        const wide = aspect >= 1.05;
+        const tx = wide ? 2.1 : 0;
+        const ty = wide ? 1.35 : 1.15;
+        const px = wide ? 2.1 : 0;
+        const py = wide ? 2.75 : 2.8;
+        const pz = wide ? 6.4 : 7.2;
+        camTarget[0] = lerp(camTarget[0], tx, camEase);
+        camTarget[1] = lerp(camTarget[1], ty, camEase);
+        camTarget[2] = lerp(camTarget[2], 0, camEase);
+        camPos[0] = lerp(camPos[0], px, camEase);
+        camPos[1] = lerp(camPos[1], py, camEase);
+        camPos[2] = lerp(camPos[2], pz, camEase);
+      } else {
+        player.attackTimer = 0;
+        const orbitA = gameTime * 0.24;
+        const px = Math.sin(orbitA) * 26.5;
+        const py = 14.5 + Math.sin(gameTime * 0.7) * 1.2;
+        const pz = Math.cos(orbitA) * 26.5;
+        camTarget[0] = lerp(camTarget[0], 0, camEase);
+        camTarget[1] = lerp(camTarget[1], 1.4, camEase);
+        camTarget[2] = lerp(camTarget[2], -2.0, camEase);
+        camPos[0] = lerp(camPos[0], px, camEase);
+        camPos[1] = lerp(camPos[1], py, camEase);
+        camPos[2] = lerp(camPos[2], pz, camEase);
+      }
     } else {
       const shakeMult = saveData.shake === 'off' ? 0 : (saveData.shake === 'reduced' ? 0.45 : 1);
       const sx = (Math.random() - 0.5) * camShake * 1.65 * shakeMult;
@@ -3819,6 +4315,8 @@
     // =======================================================================
     ctx2d.save();
     ctx2d.scale(dpr, dpr);
+    ctx2d.lineJoin = 'round';
+    ctx2d.miterLimit = 2;
     ctx2d.clearRect(0, 0, viewW, viewH);
 
     // 1. Enemy Attack Danger Telegraphs (Sniper Laser Sight, Lunge Arrows, AoE Circles)
@@ -3962,7 +4460,7 @@
         const gObj = nearestGrab.obj;
         const gp = projectToScreen(gObj.x, 2.3, gObj.z);
         if (gp) {
-          ctx2d.font = '900 italic 13px "Segoe UI", sans-serif';
+          ctx2d.font = '800 13px "Rubik", system-ui, sans-serif';
           ctx2d.textAlign = 'center';
           ctx2d.lineWidth = 4;
           ctx2d.strokeStyle = '#0a1020';
@@ -3989,7 +4487,7 @@
           ctx2d.fillRect(ep.x - bw * 0.5, ep.y - bh * 0.5, bw * clamp(e.hp / e.maxHp, 0, 1), bh);
         }
         if (e.stunTimer > 0) {
-          ctx2d.font = '900 italic 12px "Segoe UI", sans-serif';
+          ctx2d.font = '800 12px "Rubik", system-ui, sans-serif';
           ctx2d.textAlign = 'center';
           ctx2d.strokeStyle = '#0a1020';
           ctx2d.lineWidth = 3;
@@ -3997,7 +4495,7 @@
           ctx2d.fillStyle = '#ffd83b';
           ctx2d.fillText('★ DAZED ★', ep.x, ep.y - 10);
         } else if (e.windup > 0) {
-          ctx2d.font = '900 italic 13px "Segoe UI", sans-serif';
+          ctx2d.font = '800 13px "Rubik", system-ui, sans-serif';
           ctx2d.textAlign = 'center';
           ctx2d.strokeStyle = '#0a1020';
           ctx2d.lineWidth = 3.5;
@@ -4011,9 +4509,10 @@
       // 8. Wave Announcement Banner
       if (waveBannerTimer > 0) {
         const alpha = clamp(waveBannerTimer * 1.5, 0, 1);
+        const bannerPx = Math.round(clamp(viewW * 0.048, 22, 42));
         ctx2d.save();
         ctx2d.globalAlpha = alpha;
-        ctx2d.font = '900 italic 34px "Segoe UI", sans-serif';
+        ctx2d.font = `${bannerPx}px "Lilita One", "Rubik", sans-serif`;
         ctx2d.textAlign = 'center';
         ctx2d.lineWidth = 7;
         ctx2d.strokeStyle = '#0a1020';
@@ -4032,9 +4531,10 @@
       if (ft.life <= 0) { floatTexts.splice(i, 1); continue; }
       const p = projectToScreen(ft.x, ft.y, ft.z);
       if (p) {
+        const fPx = Math.round(ft.size * (viewW < 760 ? 0.82 : 1));
         ctx2d.save();
         ctx2d.globalAlpha = clamp(ft.life / (ft.maxLife * 0.4), 0, 1);
-        ctx2d.font = `900 italic ${ft.size}px "Segoe UI", sans-serif`;
+        ctx2d.font = `800 ${fPx}px "Rubik", system-ui, sans-serif`;
         ctx2d.textAlign = 'center';
         ctx2d.lineWidth = 4.5;
         ctx2d.strokeStyle = '#0a1020';
@@ -4106,8 +4606,14 @@
     inputState.keys[e.code] = true;
     syncInputAxes();
     if (e.code === 'Escape' || e.code === 'KeyP') {
-      if (gameState === 'PLAYING') pauseGame();
-      else if (gameState === 'PAUSED') resumeGame();
+      if (gameState === 'PLAYING') {
+        pauseGame();
+      } else if (gameState === 'PAUSED') {
+        if (activeMenuLayer === 'menuSettings' || activeMenuLayer === 'menuControls') goMenuBack();
+        else resumeGame();
+      } else if (gameState === 'MENU' && activeMenuLayer !== 'menuMain') {
+        goMenuBack();
+      }
     }
     if (gameState !== 'PLAYING') return;
     if (e.code === 'KeyJ') doPunchAction();
@@ -4200,8 +4706,10 @@
   bindActionButton('btnSpec', doSpecialAction);
 
   // =========================================================================
-  // 12. HUD SYNC, UPGRADE DRAFT, STREAMLINED MENU & MAIN LOOP
+  // 12. HUD SYNC, MULTI-STAGE MENU SYSTEM, UPGRADES & MAIN LOOP
   // =========================================================================
+  const MENU_LAYERS = ['menuMain', 'menuPlay', 'menuHangar', 'menuControls', 'menuSettings', 'menuPause', 'upgradeOverlay', 'gameOverOverlay'];
+
   function updateHUD() {
     document.getElementById('hpFill').style.width = `${clamp((player.hp / player.maxHp) * 100, 0, 100)}%`;
     document.getElementById('hpText').textContent = `${Math.ceil(player.hp)}/${player.maxHp}`;
@@ -4251,25 +4759,91 @@
     }
   }
 
+  function refreshLoadoutUI() {
+    const meta = CHASSIS_META[saveData.skin] || CHASSIS_META.cobalt;
+    document.getElementById('navHangarBot').textContent = meta.name;
+    document.getElementById('playBotSwatch').style.background = meta.grad;
+    document.getElementById('playBotName').textContent = meta.name;
+    document.getElementById('playBotPerk').textContent = meta.perk;
+    document.getElementById('dossierName').textContent = meta.name;
+    document.getElementById('dossierPerk').textContent = meta.perk;
+    document.getElementById('statPower').style.width = `${meta.power}%`;
+    document.getElementById('statSpeed').style.width = `${meta.speed}%`;
+    document.getElementById('statHyper').style.width = `${meta.hyper}%`;
+    document.getElementById('btnHangarPlayLbl').textContent = `DEPLOY ${meta.name}`;
+  }
+
+  function syncSettingsUI() {
+    const vol = clamp(Number(saveData.volume ?? 76), 0, 100);
+    document.getElementById('setVolumeSlider').value = vol;
+    document.getElementById('setVolVal').textContent = saveData.muted ? 'MUTE' : `${vol}%`;
+    const muteBtn = document.getElementById('btnSetMute');
+    muteBtn.textContent = saveData.muted ? 'MUTED' : 'ON';
+    muteBtn.classList.toggle('active', !saveData.muted);
+
+    const shake = saveData.shake || 'full';
+    document.querySelectorAll('#shakeSeg .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.shake === shake));
+
+    const tm = saveData.touchMode || 'auto';
+    document.querySelectorAll('#touchSeg .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.touch === tm));
+
+    const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+    document.querySelectorAll('#fsSeg .seg-btn').forEach(b => b.classList.toggle('active', (b.dataset.fs === '1') === isFs));
+  }
+
   function refreshMenuRecords() {
     document.getElementById('menuBestScore').textContent = saveData.bestScore.toLocaleString();
     document.getElementById('menuBestWave').textContent = saveData.bestWave;
     document.getElementById('menuTotalKOs').textContent = saveData.totalKOs.toLocaleString();
     document.getElementById('btnSound').innerHTML = saveData.muted ? '&#128263;' : '&#128266;';
     document.getElementById('btnMenuSound').innerHTML = saveData.muted ? '&#128263; MUTED' : '&#128266; AUDIO ON';
-    document.getElementById('lblShake').textContent = (saveData.shake || 'full').toUpperCase();
-    const tm = saveData.touchMode || 'auto';
-    document.getElementById('lblTouch').textContent = tm === 'touch' ? 'ON' : (tm === 'desktop' ? 'OFF' : 'AUTO');
+    refreshLoadoutUI();
+    syncSettingsUI();
   }
   refreshMenuRecords();
 
-  function setOverlay(activeId) {
-    ['menuOverlay', 'upgradeOverlay', 'pauseOverlay', 'gameOverOverlay'].forEach(id => {
-      document.getElementById(id).classList.toggle('active', id === activeId);
+  function openMenuLayer(layerId, { pushBack = false, resetStack = false } = {}) {
+    if (resetStack) menuBackStack.length = 0;
+    else if (pushBack && activeMenuLayer && activeMenuLayer !== layerId) menuBackStack.push(activeMenuLayer);
+
+    activeMenuLayer = layerId;
+    MENU_LAYERS.forEach(id => {
+      document.getElementById(id).classList.toggle('hidden', id !== layerId);
     });
-    const inPlay = activeId === null;
+    document.getElementById('menuTopbar').classList.toggle('hidden', gameState !== 'MENU');
+    const inPlay = layerId === null && gameState === 'PLAYING';
     document.getElementById('hud').style.display = inPlay ? 'flex' : 'none';
     syncControlModeUI();
+  }
+
+  function goMenuBack() {
+    const prev = menuBackStack.pop();
+    if (prev) {
+      openMenuLayer(prev);
+    } else {
+      openMenuLayer(gameState === 'PAUSED' ? 'menuPause' : 'menuMain');
+    }
+  }
+
+  function returnToMainMenu() {
+    gameState = 'MENU';
+    enemies.length = 0;
+    props.length = 0;
+    projectiles.length = 0;
+    scraps.length = 0;
+    particles3D.length = 0;
+    slashArcs.length = 0;
+    koPillars.length = 0;
+    confetti2D.length = 0;
+    floatTexts.length = 0;
+    shockRings.length = 0;
+    player.x = 0; player.y = 0; player.z = 0;
+    player.vx = 0; player.vy = 0; player.vz = 0;
+    player.yaw = 0;
+    player.carrying = null;
+    player.attackTimer = 0;
+    document.getElementById('bossHud').classList.remove('active');
+    openMenuLayer('menuMain', { resetStack: true });
   }
 
   function startNewRun() {
@@ -4302,7 +4876,7 @@
 
     runTimer = saveData.mode === 'championship' ? 300 : 0;
     gameState = 'PLAYING';
-    setOverlay(null);
+    openMenuLayer(null, { resetStack: true });
     startWave(1);
   }
 
@@ -4339,25 +4913,26 @@
           player.hp += 30;
         }
         gameState = 'PLAYING';
-        setOverlay(null);
+        openMenuLayer(null, { resetStack: true });
         startWave(player.wave + 1);
       });
       grid.appendChild(card);
     });
 
-    setOverlay('upgradeOverlay');
+    openMenuLayer('upgradeOverlay', { resetStack: true });
   }
 
   function pauseGame() {
     if (gameState !== 'PLAYING') return;
     gameState = 'PAUSED';
-    setOverlay('pauseOverlay');
+    document.getElementById('pauseWaveLbl').textContent = `WAVE ${player.wave}`;
+    openMenuLayer('menuPause', { resetStack: true });
   }
 
   function resumeGame() {
     if (gameState !== 'PAUSED') return;
     gameState = 'PLAYING';
-    setOverlay(null);
+    openMenuLayer(null, { resetStack: true });
   }
 
   function endRun(victory, reason) {
@@ -4378,17 +4953,50 @@
     document.getElementById('goWave').textContent = player.wave;
     document.getElementById('goKills').textContent = player.kills;
     document.getElementById('goCombo').textContent = `${player.maxCombo} HIT`;
-    setOverlay('gameOverOverlay');
+    openMenuLayer('gameOverOverlay', { resetStack: true });
   }
 
-  // Menu Bindings
+  // Multi-Stage Menu Bindings
+  document.getElementById('btnOpenPlay').addEventListener('click', () => {
+    sfx.init(); sfx.pickup(1.05);
+    openMenuLayer('menuPlay', { pushBack: true });
+  });
+  document.getElementById('btnOpenHangar').addEventListener('click', () => {
+    sfx.init(); sfx.pickup(1.05);
+    openMenuLayer('menuHangar', { pushBack: true });
+  });
+  document.getElementById('btnOpenControls').addEventListener('click', () => {
+    sfx.init(); sfx.pickup(1.05);
+    openMenuLayer('menuControls', { pushBack: true });
+  });
+  document.getElementById('btnOpenSettings').addEventListener('click', () => {
+    sfx.init(); sfx.pickup(1.05);
+    syncSettingsUI();
+    openMenuLayer('menuSettings', { pushBack: true });
+  });
+  document.getElementById('btnPlayToHangar').addEventListener('click', () => {
+    sfx.init(); sfx.pickup(1.05);
+    openMenuLayer('menuHangar', { pushBack: true });
+  });
+
+  document.getElementById('btnBackPlay').addEventListener('click', goMenuBack);
+  document.getElementById('btnBackHangar').addEventListener('click', goMenuBack);
+  document.getElementById('btnBackControls').addEventListener('click', goMenuBack);
+  document.getElementById('btnBackSettings').addEventListener('click', goMenuBack);
+
   document.querySelectorAll('#skinGrid .skin-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.skin === saveData.skin);
     btn.addEventListener('click', () => {
-      sfx.init(); sfx.pickup(1.0);
+      sfx.init(); sfx.pickup(1.05);
       saveData.skin = btn.dataset.skin;
       persistSave();
       document.querySelectorAll('#skinGrid .skin-btn').forEach(b => b.classList.toggle('active', b === btn));
+      refreshLoadoutUI();
+      if (gameState === 'MENU') {
+        player.attackStep = (player.attackStep + 1) % 3;
+        player.attackTimer = 0.24;
+        addShockRing(0, 0.15, 0, 2.8, '#22f2ff', 0.3);
+      }
     });
   });
 
@@ -4403,26 +5011,77 @@
   });
 
   document.getElementById('btnStartGame').addEventListener('click', startNewRun);
+  document.getElementById('btnHangarPlay').addEventListener('click', startNewRun);
   document.getElementById('btnPause').addEventListener('click', pauseGame);
   document.getElementById('btnResume').addEventListener('click', resumeGame);
+  document.getElementById('btnPauseSettings').addEventListener('click', () => {
+    sfx.init(); sfx.pickup(1.05);
+    syncSettingsUI();
+    openMenuLayer('menuSettings', { pushBack: true });
+  });
+  document.getElementById('btnPauseControls').addEventListener('click', () => {
+    sfx.init(); sfx.pickup(1.05);
+    openMenuLayer('menuControls', { pushBack: true });
+  });
   document.getElementById('btnRestartPause').addEventListener('click', startNewRun);
   document.getElementById('btnRetry').addEventListener('click', startNewRun);
-  document.getElementById('btnQuitMenu').addEventListener('click', () => { gameState = 'MENU'; setOverlay('menuOverlay'); });
-  document.getElementById('btnGoMenu').addEventListener('click', () => { gameState = 'MENU'; setOverlay('menuOverlay'); });
+  document.getElementById('btnQuitMenu').addEventListener('click', returnToMainMenu);
+  document.getElementById('btnGoMenu').addEventListener('click', returnToMainMenu);
 
-  document.getElementById('btnToggleShake').addEventListener('click', () => {
-    const order = ['full', 'reduced', 'off'];
-    saveData.shake = order[(order.indexOf(saveData.shake || 'full') + 1) % order.length];
+  // Settings Handlers
+  document.getElementById('setVolumeSlider').addEventListener('input', (e) => {
+    sfx.init();
+    saveData.volume = clamp(parseInt(e.target.value, 10) || 0, 0, 100);
+    if (saveData.volume > 0 && saveData.muted) saveData.muted = false;
     persistSave();
+    sfx.syncMute();
     refreshMenuRecords();
   });
+  document.getElementById('btnSetMute').addEventListener('click', toggleAudioMute);
 
-  document.getElementById('btnToggleTouch').addEventListener('click', () => {
-    const order = ['auto', 'touch', 'desktop'];
-    saveData.touchMode = order[(order.indexOf(saveData.touchMode || 'auto') + 1) % order.length];
+  document.querySelectorAll('#shakeSeg .seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      saveData.shake = btn.dataset.shake;
+      persistSave();
+      syncSettingsUI();
+    });
+  });
+
+  document.querySelectorAll('#touchSeg .seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      saveData.touchMode = btn.dataset.touch;
+      persistSave();
+      syncSettingsUI();
+      syncControlModeUI();
+    });
+  });
+
+  document.querySelectorAll('#fsSeg .seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const wantFs = btn.dataset.fs === '1';
+      const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+      if (wantFs !== isFs) toggleFullscreenState();
+    });
+  });
+
+  let resetConfirmArm = false;
+  document.getElementById('btnResetRecords').addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    if (!resetConfirmArm) {
+      resetConfirmArm = true;
+      btn.textContent = 'TAP AGAIN TO RESET';
+      setTimeout(() => {
+        resetConfirmArm = false;
+        btn.textContent = 'RESET SCORES';
+      }, 2800);
+      return;
+    }
+    resetConfirmArm = false;
+    saveData.bestScore = 0; saveData.bestWave = 0; saveData.totalKOs = 0;
     persistSave();
     refreshMenuRecords();
-    syncControlModeUI();
+    btn.textContent = 'CLEARED';
+    setTimeout(() => { btn.textContent = 'RESET SCORES'; }, 1400);
   });
 
   function toggleAudioMute() {
@@ -4444,6 +5103,8 @@
   }
   document.getElementById('btnFullscreen').addEventListener('click', toggleFullscreenState);
   document.getElementById('btnMenuFullscreen').addEventListener('click', toggleFullscreenState);
+  document.addEventListener('fullscreenchange', syncSettingsUI);
+  document.addEventListener('webkitfullscreenchange', syncSettingsUI);
 
   window.addEventListener('resize', () => {
     resizeCanvases();
