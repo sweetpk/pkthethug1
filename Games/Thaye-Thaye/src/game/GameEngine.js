@@ -616,7 +616,7 @@ export class GameEngine {
     let joyTouchId = null;
     let joyOriginX = 0;
     let joyOriginY = 0;
-    const maxRadius = 46;
+    let joyMaxRadius = 52;
 
     let lookTouchId = null;
     let lookLastX = 0;
@@ -635,9 +635,6 @@ export class GameEngine {
       if (joyKnob) joyKnob.style.transform = "translate3d(0px, 0px, 0px)";
       if (joyBase) {
         joyBase.classList.remove("active", "sprinting");
-        joyBase.style.left = "";
-        joyBase.style.top = "";
-        joyBase.style.bottom = "";
       }
       if (sprintBadge) sprintBadge.classList.remove("active");
     };
@@ -667,7 +664,7 @@ export class GameEngine {
         this.touchSprint = false;
         if (joyKnob) joyKnob.style.transform = "translate3d(0px, 0px, 0px)";
       } else {
-        const clampedDist = Math.min(maxRadius, dist);
+        const clampedDist = Math.min(joyMaxRadius, dist);
         const angle = Math.atan2(dy, dx);
         const knobX = Math.cos(angle) * clampedDist;
         const knobY = Math.sin(angle) * clampedDist;
@@ -675,10 +672,10 @@ export class GameEngine {
           joyKnob.style.transform = `translate3d(${knobX.toFixed(1)}px, ${knobY.toFixed(1)}px, 0px)`;
         }
 
-        const norm = Math.min(1, (dist - deadzone) / (maxRadius - deadzone));
+        const norm = Math.min(1, (dist - deadzone) / (joyMaxRadius - deadzone));
         this.touchMoveX = Math.cos(angle) * norm;
         this.touchMoveY = -Math.sin(angle) * norm;
-        this.touchSprint = dist >= maxRadius * 0.80 && this.touchMoveY > 0.45;
+        this.touchSprint = dist >= joyMaxRadius * 0.80 && this.touchMoveY > 0.45;
         if (this.touchSprint && this.touchCrouch) {
           this.touchCrouch = false;
         }
@@ -700,18 +697,13 @@ export class GameEngine {
           if (!t) return;
           joyTouchId = t.identifier;
 
-          const zoneRect = joyZone.getBoundingClientRect();
-          const pad = 64;
-          const cx = THREE.MathUtils.clamp(t.clientX, zoneRect.left + pad, zoneRect.right - pad);
-          const cy = THREE.MathUtils.clamp(t.clientY, zoneRect.top + pad, zoneRect.bottom - pad);
-          joyOriginX = cx;
-          joyOriginY = cy;
+          const baseRect = joyBase ? joyBase.getBoundingClientRect() : joyZone.getBoundingClientRect();
+          joyOriginX = baseRect.left + baseRect.width * 0.5;
+          joyOriginY = baseRect.top + baseRect.height * 0.5;
+          joyMaxRadius = Math.max(40, baseRect.width * 0.38);
 
           if (joyBase) {
             joyBase.classList.add("active");
-            joyBase.style.left = `${cx - zoneRect.left - 62}px`;
-            joyBase.style.top = `${cy - zoneRect.top - 62}px`;
-            joyBase.style.bottom = "auto";
           }
           updateJoystickFromTouch(t);
         },
