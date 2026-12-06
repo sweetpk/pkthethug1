@@ -425,7 +425,6 @@ body.is-touch.in-game #touch-layer {
 }
 .arcade-pill > span { display: inline-block; transform: skewX(10deg); }
 .arcade-pill:hover { background: rgba(0, 243, 255, 0.2); }
-.rotate-pill { display: none; border-color: rgba(255, 230, 0, 0.65); color: var(--neon-yellow); }
 
 .menu-stage {
   display: none;
@@ -697,36 +696,6 @@ h1.game-title span {
   font-size: clamp(12px, 2.2vmin, 14px);
 }
 
-#rotatePrompt {
-  display: none;
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  background: rgba(4, 6, 12, 0.93);
-  backdrop-filter: blur(10px);
-  align-items: center;
-  justify-content: center;
-  padding: calc(18px + var(--st)) calc(18px + var(--sr)) calc(18px + var(--sb)) calc(18px + var(--sl));
-}
-#rotatePrompt.visible { display: flex; }
-.rotate-card {
-  width: min(92vw, 380px);
-  background: rgba(10, 14, 28, 0.96);
-  border: 1.5px solid rgba(0, 243, 255, 0.55);
-  border-left: 4px solid var(--neon-pink);
-  padding: 20px 18px;
-  text-align: center;
-  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.78);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-}
-.rotate-icon { font-size: 36px; display: inline-block; animation: rotatePhoneCyber 2.1s ease-in-out infinite; }
-@keyframes rotatePhoneCyber { 0%, 20% { transform: rotate(0deg); } 50%, 75% { transform: rotate(-90deg); } 100% { transform: rotate(0deg); } }
-.rotate-title { font-family: "Orbitron", sans-serif; font-size: 18px; font-style: italic; color: var(--neon-cyan); }
-.rotate-desc { font-size: 12px; line-height: 1.45; color: rgba(255, 255, 255, 0.85); }
-
 @media (max-width: 760px) and (orientation: portrait) {
   .katana-split, .briefing-grid, .codex-grid, .system-split { grid-template-columns: 1fr; }
   .katana-hero { align-items: center; text-align: center; }
@@ -927,26 +896,12 @@ h1.game-title span {
   </button>
 </div>
 
-<!-- Mobile Portrait Landscape Prompt -->
-<div id="rotatePrompt" role="dialog" aria-modal="true" aria-labelledby="rotateTitle">
-  <div class="rotate-card">
-    <div class="rotate-icon" aria-hidden="true">📱</div>
-    <h2 class="rotate-title" id="rotateTitle">LANDSCAPE REQUIRED</h2>
-    <p class="rotate-desc">
-      Landscape fullscreen mode is required on mobile for full-arena tactical visibility and dual-thumb move + slow-mo slash controls.
-    </p>
-    <button type="button" class="cyber-btn" id="btnEnterLandscape" style="width:100%;font-size:14px;padding:12px 18px;">↻ ENTER LANDSCAPE + FULLSCREEN</button>
-    <a href="../games.html" class="cyber-btn cyber-btn-ghost" style="width:100%;text-decoration:none;display:inline-flex;justify-content:center;">← BACK TO ARCADE</a>
-  </div>
-</div>
-
 <!-- Start Menu Screen (Multi-Step Neural Hub) -->
 <div class="overlay-screen" id="menu-overlay" role="dialog" aria-label="Cyber Slash Main Menu">
   <div class="menu-shell">
     <header class="cyber-topbar">
       <div class="cyber-sys-tag" id="cyberRecordTag">// BEST: <b>0</b> • WAVE <b>1</b></div>
       <div class="topbar-right">
-        <button type="button" class="arcade-pill rotate-pill" id="btnMenuRotateHint" title="Switch to Landscape"><span>↻ LANDSCAPE</span></button>
         <a href="../games.html" class="arcade-pill" title="Back to Arcade"><span>← ARCADE</span></a>
         <button type="button" class="icon-btn" id="btnMenuMute" title="Toggle Sound" aria-label="Toggle Sound">🔊</button>
         <button type="button" class="icon-btn" id="btnMenuFs" title="Toggle Fullscreen" aria-label="Toggle Fullscreen">⛶</button>
@@ -1130,6 +1085,7 @@ h1.game-title span {
   </div>
 </div>
 
+<script src="../scripts/arcade-landscape-gate.js"></script>
 <script>
 /* ==========================================================================
    CYBER SLASH: OVERDRIVE - AUDIO ENGINE (Pure Web Audio API)
@@ -1461,7 +1417,6 @@ const COMBO_MAX_TIME = 2.8;
 let touchMode = 'auto'; // auto | on | off
 let scanlinesOn = true;
 let reducedShake = matchMedia('(prefers-reduced-motion: reduce)').matches;
-let rotateDismissed = false;
 let csStats = { bestWave: 1, bestCombo: 0, totalKills: 0, totalParries: 0 };
 
 try {
@@ -1571,21 +1526,11 @@ function isCoarseTouchDevice() {
   return matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window && navigator.maxTouchPoints > 0);
 }
 
-function updateOrientationPrompt() {
-  const coarse = isCoarseTouchDevice();
-  const portrait = window.innerHeight > window.innerWidth;
-  const promptEl = document.getElementById('rotatePrompt');
-  const hintBtn = document.getElementById('btnMenuRotateHint');
-  if (promptEl) promptEl.classList.toggle('visible', coarse && portrait);
-  if (hintBtn) hintBtn.style.display = (coarse && portrait) ? 'inline-flex' : 'none';
-}
-
 function updateTouchLayerState() {
   const showTouch = touchMode === 'on' || (touchMode === 'auto' && isCoarseTouchDevice());
   document.body.classList.toggle('is-touch', showTouch);
   document.body.classList.toggle('in-game', state === 'play' || state === 'bulletTime');
   document.body.classList.toggle('no-scanlines', !scanlinesOn);
-  updateOrientationPrompt();
 }
 
 function resize() {
@@ -1594,7 +1539,6 @@ function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = Math.round(W * DPR);
   canvas.height = Math.round(H * DPR);
-  updateOrientationPrompt();
 }
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 200));
@@ -1648,7 +1592,7 @@ window.addEventListener('mousemove', e => {
 
 window.addEventListener('mousedown', e => {
   if (performance.now() - lastTouchTime < 600) return;
-  if (e.target.closest('.overlay-screen') || e.target.closest('#top-controls') || e.target.closest('#rotatePrompt')) return;
+  if (e.target.closest('.overlay-screen') || e.target.closest('#top-controls') || e.target.closest('#arcade-landscape-gate')) return;
   sound.resume();
   mouse.isDown = true;
   updateMouseWorldPos();
@@ -1680,7 +1624,7 @@ window.addEventListener('touchstart', e => {
   let handled = false;
   for (let i = 0; i < e.changedTouches.length; i++) {
     const t = e.changedTouches[i];
-    if (t.target.closest('.overlay-screen') || t.target.closest('#top-controls') || t.target.closest('#rotatePrompt')) continue;
+    if (t.target.closest('.overlay-screen') || t.target.closest('#top-controls') || t.target.closest('#arcade-landscape-gate')) continue;
 
     // Direct touch on Slash button
     if (t.target.closest('#touch-slash-btn')) {
@@ -3435,21 +3379,16 @@ if (reqFs) {
   menuFsBtn.style.display = 'none';
 }
 
-async function tryEnterLandscape() {
-  sound.init(); sound.resume(); sound.playUi('confirm');
-  try { if (reqFs && !getFsEl()) await Promise.resolve(reqFs.call(fsEl)); } catch (_) {}
-  try { if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); } catch (_) {}
-  updateOrientationPrompt();
-  resize();
-  setTimeout(resize, 150);
-  setTimeout(resize, 350);
-}
-document.getElementById('btnEnterLandscape').onclick = tryEnterLandscape;
-document.getElementById('btnMenuRotateHint').onclick = tryEnterLandscape;
-
 renderCodexGrid();
 syncCsUI();
 updateTouchLayerState();
+window.ArcadeLandscapeGate?.init({
+  gameTitle: 'CYBER SLASH',
+  arcadeHref: '../games.html',
+  onAction: () => { sound.init(); sound.resume(); sound.playUi('confirm'); },
+  onRequirePause: () => { if (state === 'play' || state === 'bulletTime') togglePause(); },
+  onChange: () => { resize(); }
+});
 
 // Start loop
 requestAnimationFrame(gameLoop);

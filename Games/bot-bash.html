@@ -65,75 +65,6 @@
     pointer-events: none;
   }
 
-  /* ==================== LANDSCAPE PROMPT (Mobile Portrait) ==================== */
-  #rotatePrompt {
-    position: fixed;
-    inset: 0;
-    z-index: 60;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    padding: calc(18px + var(--st)) calc(18px + var(--sr)) calc(18px + var(--sb)) calc(18px + var(--sl));
-    background: radial-gradient(circle at 50% 35%, rgba(22, 74, 158, 0.92) 0%, rgba(8, 16, 36, 0.96) 100%);
-    backdrop-filter: blur(8px);
-  }
-  #rotatePrompt.visible { display: flex; }
-  .rotate-card {
-    width: min(400px, 92vw);
-    background: linear-gradient(180deg, #1b3568 0%, #0f1d3d 100%);
-    border: 4px solid var(--ink);
-    border-radius: 22px;
-    padding: 22px 20px;
-    box-shadow: 8px 8px 0 var(--ink);
-    text-align: center;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 12px;
-  }
-  .rotate-icon {
-    width: 64px;
-    height: 64px;
-    border-radius: 18px;
-    background: #102248;
-    border: 3px solid var(--cyan);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 30px;
-    box-shadow: 4px 4px 0 var(--ink);
-    animation: phoneTilt 1.8s ease-in-out infinite;
-  }
-  @keyframes phoneTilt {
-    0%, 20% { transform: rotate(0deg); }
-    50%, 75% { transform: rotate(-90deg); }
-    100% { transform: rotate(0deg); }
-  }
-  .rotate-card h2 {
-    font-size: 23px;
-    font-weight: 900;
-    font-style: italic;
-    color: var(--gold);
-    -webkit-text-stroke: 1.5px var(--ink);
-    text-shadow: 3px 3px 0 var(--ink);
-  }
-  .rotate-card p {
-    font-size: 13px;
-    font-weight: 700;
-    color: #d6e8ff;
-    line-height: 1.4;
-  }
-  .rotate-dismiss {
-    background: transparent;
-    border: none;
-    color: #96bcff;
-    font-size: 12px;
-    font-weight: 800;
-    text-decoration: underline;
-    cursor: pointer;
-    padding: 4px 10px;
-  }
-
   /* ==================== ANIME CEL-SHADED HUD ==================== */
   #hud {
     position: fixed;
@@ -906,19 +837,6 @@
 <canvas id="glCanvas"></canvas>
 <canvas id="fx2d"></canvas>
 
-<div id="rotatePrompt" role="dialog" aria-modal="true" aria-labelledby="rotateTitle">
-  <div class="rotate-card">
-    <div class="rotate-icon">&#128241;</div>
-    <h2 id="rotateTitle">BEST IN LANDSCAPE</h2>
-    <p>Tap below to lock into full-screen landscape arena mode!</p>
-    <button class="nav-btn primary" id="btnEnterLandscape">
-      <span>LANDSCAPE FULLSCREEN</span>
-      <span>&#9974;</span>
-    </button>
-    <button class="rotate-dismiss" id="btnDismissRotate">Continue in portrait</button>
-  </div>
-</div>
-
 <!-- ==================== LIVE IN-GAME HUD ==================== -->
 <div id="hud">
   <div class="hud-top">
@@ -1149,6 +1067,7 @@
   </div>
 </div>
 
+<script src="../scripts/arcade-landscape-gate.js"></script>
 <script>
 (() => {
   'use strict';
@@ -4332,37 +4251,6 @@
     }
   }
 
-  let rotateDismissed = false;
-  function isCoarseTouchDevice() {
-    return window.matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && window.innerWidth <= 1024);
-  }
-  function updateOrientationPrompt() {
-    const isPortrait = window.innerHeight > window.innerWidth;
-    const coarse = isCoarseTouchDevice();
-    const promptEl = document.getElementById('rotatePrompt');
-    if (promptEl) promptEl.classList.toggle('visible', coarse && isPortrait && !rotateDismissed);
-  }
-  async function tryEnterLandscape() {
-    const docEl = document.documentElement;
-    try {
-      if (!document.fullscreenElement && !document.webkitFullscreenElement) {
-        if (docEl.requestFullscreen) await docEl.requestFullscreen();
-        else if (docEl.webkitRequestFullscreen) await docEl.webkitRequestFullscreen();
-      }
-    } catch {}
-    try {
-      if (screen.orientation && screen.orientation.lock) {
-        await screen.orientation.lock('landscape');
-      }
-    } catch {}
-    rotateDismissed = false;
-    setTimeout(() => {
-      resizeCanvases();
-      syncControlModeUI();
-      updateOrientationPrompt();
-    }, 200);
-  }
-
   function refreshMenuRecords() {
     document.getElementById('menuBestScore').textContent = saveData.bestScore.toLocaleString();
     document.getElementById('menuBestWave').textContent = saveData.bestWave;
@@ -4557,25 +4445,29 @@
   document.getElementById('btnFullscreen').addEventListener('click', toggleFullscreenState);
   document.getElementById('btnMenuFullscreen').addEventListener('click', toggleFullscreenState);
 
-  document.getElementById('btnEnterLandscape').addEventListener('click', tryEnterLandscape);
-  document.getElementById('btnDismissRotate').addEventListener('click', () => {
-    rotateDismissed = true;
-    updateOrientationPrompt();
-  });
-
   window.addEventListener('resize', () => {
     resizeCanvases();
     syncControlModeUI();
-    updateOrientationPrompt();
   });
   window.addEventListener('orientationchange', () => {
     setTimeout(() => {
       resizeCanvases();
       syncControlModeUI();
-      updateOrientationPrompt();
     }, 200);
   });
-  updateOrientationPrompt();
+  window.ArcadeLandscapeGate?.init({
+    gameTitle: 'BOT BASH',
+    arcadeHref: '../games.html',
+    onAction: () => { sfx.init(); },
+    onRequirePause: () => {
+      resetJoystick();
+      if (gameState === 'PLAYING') pauseGame();
+    },
+    onChange: () => {
+      resizeCanvases();
+      syncControlModeUI();
+    }
+  });
 
   // Main Animation Loop
   let lastTs = performance.now();

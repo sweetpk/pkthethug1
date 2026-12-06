@@ -383,7 +383,6 @@
     transition: background 0.14s, transform 0.1s;
   }
   .arcade-pill:hover { background: rgba(217, 4, 41, 0.42); }
-  .rotate-pill { display: none; border-color: rgba(255, 209, 102, 0.65); }
 
   .menu-stage {
     display: none; flex: 1 1 auto; min-height: 0; align-items: center; justify-content: center;
@@ -543,25 +542,6 @@
   .stat-cell .v { font-size: 20px; font-weight: 900; color: #ff4d6d; }
   .stat-cell .k { font-size: 10px; letter-spacing: 0.1em; color: #c9a2aa; font-weight: 700; }
 
-  #rotatePrompt {
-    display: none; position: fixed; inset: 0; z-index: 60;
-    background: rgba(10, 2, 4, 0.93); backdrop-filter: blur(10px);
-    align-items: center; justify-content: center;
-    padding: calc(18px + var(--st)) calc(18px + var(--sr)) calc(18px + var(--sb)) calc(18px + var(--sl));
-  }
-  #rotatePrompt.visible { display: flex; }
-  .rotate-card {
-    width: min(92vw, 380px);
-    background: linear-gradient(180deg, rgba(34, 8, 14, 0.96), rgba(14, 3, 6, 0.98));
-    border-top: 3px solid #ef233c; border: 1.5px solid rgba(255, 70, 95, 0.55); padding: 20px 18px;
-    text-align: center; box-shadow: 0 22px 60px rgba(0, 0, 0, 0.78);
-    display: flex; flex-direction: column; align-items: center; gap: 10px;
-  }
-  .rotate-icon { font-size: 36px; display: inline-block; animation: rotatePhoneHell 2.1s ease-in-out infinite; }
-  @keyframes rotatePhoneHell { 0%, 20% { transform: rotate(0deg); } 50%, 75% { transform: rotate(-90deg); } 100% { transform: rotate(0deg); } }
-  .rotate-title { font-family: "Teko", sans-serif; font-size: 24px; letter-spacing: 0.08em; color: #ff6b81; line-height: 1; }
-  .rotate-desc { font-size: 12.5px; line-height: 1.45; color: #e4cad0; }
-
   @media (max-width: 760px) and (orientation: portrait) {
     .hell-sub-strip, .diff-cards, .arsenal-detail, .options-split { grid-template-columns: 1fr; }
     .arsenal-rack { grid-template-columns: repeat(2, 1fr); }
@@ -679,19 +659,6 @@
   </div>
 </div>
 
-<!-- Mobile Portrait Landscape Prompt -->
-<div id="rotatePrompt" role="dialog" aria-modal="true" aria-labelledby="rotateTitle">
-  <div class="rotate-card">
-    <div class="rotate-icon" aria-hidden="true">📱</div>
-    <h2 class="rotate-title" id="rotateTitle">LANDSCAPE REQUIRED</h2>
-    <p class="rotate-desc">
-      Landscape fullscreen mode is required on mobile for wider Hell-Foundry FOV, full 5-weapon selector visibility, and dual-thumb FPS aim.
-    </p>
-    <button type="button" class="primary-btn" id="btnEnterLandscape">↻ ENTER LANDSCAPE + FULLSCREEN</button>
-    <a href="../games.html" class="secondary-btn" style="margin-top:0;text-decoration:none;display:inline-flex;justify-content:center;">← BACK TO ARCADE</a>
-  </div>
-</div>
-
 <!-- GOREHOUND 3D: BRUTALIST INDUSTRIAL CATHEDRAL MENU -->
 <div class="overlay" id="menuOverlay" role="dialog" aria-label="Gorehound 3D Main Menu">
   <div class="menu-shell">
@@ -701,7 +668,6 @@
         <span class="hell-record-tag" id="hellRecordTag">BEST WAVE 1 • 0 SLAUGHTER</span>
       </div>
       <div class="topbar-right">
-        <button type="button" class="arcade-pill rotate-pill" id="btnMenuRotateHint" title="Switch to Landscape">↻ LANDSCAPE</button>
         <a href="../games.html" class="arcade-pill" title="Back to Arcade">← ARCADE</a>
         <button type="button" class="icon-btn" id="btnMenuMute" title="Toggle Audio (M)" aria-label="Toggle Audio">🔊</button>
         <button type="button" class="icon-btn" id="btnMenuFs" title="Toggle Fullscreen" aria-label="Toggle Fullscreen">⛶</button>
@@ -918,6 +884,7 @@
   </div>
 </div>
 
+<script src="../scripts/arcade-landscape-gate.js"></script>
 <script>
 (() => {
   'use strict';
@@ -2064,7 +2031,6 @@
   let difficulty = 1, goreLevel = 2, state = 'menu', sensitivity = 1.0;
   let autoFireEnabled = false, touchMode = 'auto', isTouchActive = false;
   let reducedShake = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let rotateDismissed = false;
 
   let ghSave = { bestScore: 0, bestWave: 1, totalKills: 0, totalHeads: 0 };
   try {
@@ -2780,21 +2746,11 @@
     return matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window && navigator.maxTouchPoints > 0);
   }
 
-  function updateOrientationPrompt() {
-    const coarse = isCoarseTouchDevice();
-    const portrait = window.innerHeight > window.innerWidth;
-    const promptEl = document.getElementById('rotatePrompt');
-    const hintBtn = document.getElementById('btnMenuRotateHint');
-    if (promptEl) promptEl.classList.toggle('visible', coarse && portrait);
-    if (hintBtn) hintBtn.style.display = (coarse && portrait) ? 'inline-flex' : 'none';
-  }
-
   function updateTouchVisibility() {
     const show = (touchMode === 'on') || (touchMode === 'auto' && isTouchActive);
     touchLayer.style.display = (state === 'play' && show) ? 'block' : 'none';
     pointerNotice.style.display = (state === 'play' && !show && !pointerLocked) ? 'block' : 'none';
     updateWeaponBar();
-    updateOrientationPrompt();
   }
 
   if (isCoarseTouchDevice()) {
@@ -3227,18 +3183,6 @@
     if (fsRow) fsRow.style.display = 'none';
   }
 
-  async function tryEnterLandscape() {
-    sound.init(); sound.playUi('confirm');
-    try { if (reqFs && !getFsEl()) await Promise.resolve(reqFs.call(fsEl)); } catch (_) {}
-    try { if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); } catch (_) {}
-    updateOrientationPrompt();
-    resize();
-    setTimeout(resize, 150);
-    setTimeout(resize, 350);
-  }
-  document.getElementById('btnEnterLandscape').onclick = tryEnterLandscape;
-  document.getElementById('btnMenuRotateHint').onclick = tryEnterLandscape;
-
   ['sensSlider', 'mSensSlider'].forEach(id => {
     document.getElementById(id).oninput = e => {
       sensitivity = parseFloat(e.target.value);
@@ -3292,7 +3236,6 @@
 
   renderArsenalDetail(0);
   syncGhUI();
-  updateOrientationPrompt();
   window.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') togglePause(); });
 
   // =========================================================================
@@ -4371,12 +4314,18 @@
     glCanvas.height = Math.max(1, Math.floor(h * dpr));
     visorCanvas.width = w;
     visorCanvas.height = h;
-    updateOrientationPrompt();
   }
   window.addEventListener('resize', resize);
   window.addEventListener('orientationchange', () => setTimeout(resize, 180));
   if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
   resize(); resetBarrels(); clearFloorBlood();
+  window.ArcadeLandscapeGate?.init({
+    gameTitle: 'GOREHOUND 3D',
+    arcadeHref: '../games.html',
+    onAction: () => { sound.init(); sound.playUi('confirm'); },
+    onRequirePause: () => { if (state === 'play') togglePause(); },
+    onChange: () => { resize(); }
+  });
 
   let lastTime = performance.now();
   function loop(now) {

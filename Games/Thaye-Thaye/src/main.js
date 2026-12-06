@@ -1,3 +1,5 @@
+import "../../../scripts/arcade-landscape-gate.js";
+
 function isTouchOnlyDevice() {
   const hasFinePointer =
     window.matchMedia?.("(any-pointer: fine)")?.matches ||
@@ -50,52 +52,22 @@ async function bootGame(touchMode = false) {
     const sensLabelText = document.getElementById("sens-label-text");
     if (sensLabelText) sensLabelText.textContent = "TOUCH LOOK SENSITIVITY";
 
-    const orientOverlay = document.getElementById("mobile-orient-overlay");
-    const btnEnterLandscape = document.getElementById("btn-enter-landscape");
-
-    const checkMobileOrientation = () => {
-      if (!orientOverlay) return;
-      const inputFocused = document.activeElement?.tagName === "INPUT";
-      const isPortrait = window.innerHeight > window.innerWidth && !inputFocused;
-      if (isPortrait) {
-        orientOverlay.classList.remove("hidden");
-        if (engine.state === "playing" && !engine.paused) {
+    window.ArcadeLandscapeGate?.init({
+      gameTitle: "THAYE-THAYE",
+      arcadeHref: "../../games.html",
+      onAction: () => {
+        sound.init();
+        sound.playSwitch();
+      },
+      onRequirePause: () => {
+        if (engine.state === "playing" && !engine.paused && !engine.mpMenuOpen) {
           engine.pauseMatch();
         }
-      } else {
-        orientOverlay.classList.add("hidden");
-      }
-    };
-
-    const tryEnterLandscape = async () => {
-      sound.init();
-      sound.playSwitch();
-      const rootEl = document.documentElement;
-      const rFs = rootEl.requestFullscreen || rootEl.webkitRequestFullscreen;
-      const curFs = document.fullscreenElement || document.webkitFullscreenElement;
-      try {
-        if (rFs && !curFs) {
-          await Promise.resolve(rFs.call(rootEl));
-        }
-      } catch (_) {}
-      try {
-        if (screen.orientation && screen.orientation.lock) {
-          await screen.orientation.lock("landscape");
-        }
-      } catch (_) {}
-      checkMobileOrientation();
-      setTimeout(checkMobileOrientation, 150);
-      setTimeout(checkMobileOrientation, 400);
-    };
-
-    btnEnterLandscape?.addEventListener("click", tryEnterLandscape);
-
-    window.addEventListener("resize", checkMobileOrientation);
-    window.addEventListener("orientationchange", () => {
-      setTimeout(checkMobileOrientation, 120);
-      setTimeout(checkMobileOrientation, 350);
+      },
+      onChange: () => {
+        window.dispatchEvent(new Event("resize"));
+      },
     });
-    checkMobileOrientation();
   }
 
   // Fullscreen support
@@ -279,6 +251,7 @@ async function bootGame(touchMode = false) {
       difficulty: diffInput.value,
       scoreLimit: parseInt(scoreInput.value, 10),
     });
+    window.ArcadeLandscapeGate?.check?.();
   }
 
   function returnToMainMenu({ keepRoom = false, statusMsg = "", isError = false } = {}) {
@@ -476,6 +449,7 @@ async function bootGame(touchMode = false) {
       sound.init();
       sound.setVolume(parseFloat(volInput.value));
       engine.startMultiplayerMatch(net, payload);
+      window.ArcadeLandscapeGate?.check?.();
     },
     onMessage: (fromPeerId, msg) => {
       engine.handleNetworkMessage(fromPeerId, msg);
@@ -599,6 +573,7 @@ async function bootGame(touchMode = false) {
     const payload = engine.buildHostMatchPayload(net);
     net.broadcastMatchStart(payload);
     engine.startMultiplayerMatch(net, payload);
+    window.ArcadeLandscapeGate?.check?.();
   }
 
   btnMpStart?.addEventListener("click", launchMultiplayerMatch);

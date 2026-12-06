@@ -939,55 +939,6 @@
   }
   .arcade-pill:hover { background: #1e4b8a; }
   .arcade-pill:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
-  .rotate-pill {
-    display: none;
-    background: linear-gradient(180deg, #fff08c 0%, #ffd447 55%, #ff9b2e 100%);
-    color: var(--ink);
-  }
-  .rotate-pill:hover { filter: brightness(1.06); background: linear-gradient(180deg, #fff08c 0%, #ffd447 55%, #ff9b2e 100%); }
-
-  #rotatePrompt {
-    display: none;
-    position: fixed;
-    inset: 0;
-    z-index: 80;
-    background: rgba(7, 15, 34, 0.90);
-    backdrop-filter: blur(8px);
-    align-items: center;
-    justify-content: center;
-    padding: calc(18px + var(--st)) calc(18px + var(--sr)) calc(18px + var(--sb)) calc(18px + var(--sl));
-  }
-  #rotatePrompt.visible { display: flex; }
-  .rotate-card {
-    width: min(92vw, 380px);
-    background: linear-gradient(180deg, #1b417a 0%, #122c54 100%);
-    border: 3px solid var(--ink);
-    border-radius: 20px;
-    padding: 20px 18px;
-    text-align: center;
-    box-shadow: 6px 6px 0 var(--ink);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 10px;
-  }
-  .rotate-icon { font-size: 36px; display: inline-block; animation: rotatePhoneBastion 2.1s ease-in-out infinite; }
-  @keyframes rotatePhoneBastion { 0%, 20% { transform: rotate(0deg); } 50%, 75% { transform: rotate(-90deg); } 100% { transform: rotate(0deg); } }
-  .rotate-title {
-    font-family: "Lilita One", "Rubik", "Arial Black", sans-serif;
-    font-size: 22px;
-    font-weight: 400;
-    font-style: normal;
-    letter-spacing: 0.05em;
-    color: var(--gold);
-    paint-order: stroke fill;
-    -webkit-text-stroke: 0.13em var(--ink);
-    text-shadow: 0 0.08em 0 var(--ink);
-  }
-  .rotate-desc { font-size: 12px; line-height: 1.45; color: #dff5ff; font-weight: 600; }
-  @media (prefers-reduced-motion: reduce) {
-    .rotate-icon { animation: none !important; }
-  }
 </style>
 </head>
 <body>
@@ -1118,23 +1069,9 @@
     </div>
   </div>
 
-  <!-- MOBILE PORTRAIT LANDSCAPE PROMPT -->
-  <div id="rotatePrompt" role="dialog" aria-modal="true" aria-labelledby="rotateTitle">
-    <div class="rotate-card">
-      <div class="rotate-icon" aria-hidden="true">📱</div>
-      <h2 class="rotate-title" id="rotateTitle">LANDSCAPE REQUIRED</h2>
-      <p class="rotate-desc">
-        Landscape fullscreen mode is required on mobile for wide horizon naval visibility and dual-thumb helm + broadside controls.
-      </p>
-      <button type="button" class="nav-btn primary" id="btnEnterLandscape" style="justify-content:center;font-size:13px;padding:12px 14px;">↻ ENTER LANDSCAPE + FULLSCREEN</button>
-      <a href="../games.html" class="nav-btn" style="justify-content:center;font-size:12px;padding:10px 14px;text-decoration:none;">← BACK TO ARCADE</a>
-    </div>
-  </div>
-
   <!-- LAYER 1: MAIN MENU -->
   <div class="menu-layer" id="menuMain">
     <div class="menu-topbar">
-      <button type="button" class="arcade-pill rotate-pill" id="btnMenuRotateHint" title="Switch to Landscape">↻ LANDSCAPE</button>
       <a href="../games.html" class="arcade-pill" title="Back to Arcade">← ARCADE</a>
       <button type="button" class="icon-btn" id="btnMenuMute" title="Toggle Sound (M)" aria-label="Toggle Sound">🔊</button>
       <button type="button" class="icon-btn" id="btnMenuFs" title="Toggle Fullscreen (F)" aria-label="Toggle Fullscreen">⛶</button>
@@ -1304,6 +1241,7 @@
     </div>
   </div>
 
+<script src="../scripts/arcade-landscape-gate.js"></script>
 <script>
 (() => {
   'use strict';
@@ -3653,32 +3591,6 @@
     if (fsRow) fsRow.style.display = 'none';
   }
 
-  let rotateDismissed = false;
-  function isCoarseTouchDevice() {
-    return window.matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window && navigator.maxTouchPoints > 0);
-  }
-  function updateOrientationPrompt() {
-    const coarse = isCoarseTouchDevice();
-    const portrait = window.innerHeight > window.innerWidth;
-    const promptEl = document.getElementById('rotatePrompt');
-    const hintBtn = document.getElementById('btnMenuRotateHint');
-    if (promptEl) promptEl.classList.toggle('visible', coarse && portrait);
-    if (hintBtn) hintBtn.style.display = (coarse && portrait) ? 'inline-flex' : 'none';
-  }
-  async function tryEnterLandscape() {
-    sfx.init();
-    sfx.uiClick(1.1);
-    try { if (reqFs && !getFsEl()) await Promise.resolve(reqFs.call(fsRoot)); } catch {}
-    try { if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); } catch {}
-    updateOrientationPrompt();
-    resize();
-    setTimeout(resize, 150);
-    setTimeout(resize, 350);
-  }
-  document.getElementById('btnEnterLandscape').addEventListener('click', tryEnterLandscape);
-  document.getElementById('btnMenuRotateHint').addEventListener('click', tryEnterLandscape);
-  updateOrientationPrompt();
-
   document.getElementById('bestScoreTxt').textContent = bestScore.toLocaleString();
   document.getElementById('bestWaveTxt').textContent = bestWave;
 
@@ -4299,12 +4211,18 @@
     glCanvas.width = Math.round(viewW * dpr); glCanvas.height = Math.round(viewH * dpr);
     fx2d.width = Math.round(viewW * dpr); fx2d.height = Math.round(viewH * dpr);
     gl.viewport(0, 0, glCanvas.width, glCanvas.height);
-    if (typeof updateOrientationPrompt === 'function') updateOrientationPrompt();
   }
   window.addEventListener('resize', resize);
-  window.addEventListener('orientationchange', () => setTimeout(() => { resize(); if (typeof updateOrientationPrompt === 'function') updateOrientationPrompt(); }, 200));
+  window.addEventListener('orientationchange', () => setTimeout(resize, 200));
   if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
   resize();
+  window.ArcadeLandscapeGate?.init({
+    gameTitle: 'SUNSHORE BASTION',
+    arcadeHref: '../games.html',
+    onAction: () => { sfx.init(); sfx.uiClick(1.1); },
+    onRequirePause: () => { if (state.mode === 'play') togglePause(); },
+    onChange: () => { resize(); }
+  });
 
   function drawSolidMesh(mesh, x, y, z, yaw, pitch, roll, sx, sy, sz, sailBillow = 0, flash = 0, unlit = 0) {
     M4.fromTRSYPR(mModel, x, y, z, yaw, pitch, roll, sx, sy, sz);
