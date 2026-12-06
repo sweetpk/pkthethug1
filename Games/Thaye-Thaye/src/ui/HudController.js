@@ -47,6 +47,8 @@ export class HudController {
     this.grenadeWarning = document.getElementById("grenade-warning");
     this.weaponSlots = document.querySelectorAll(".w-slot");
 
+    this.mobFireBtn = document.getElementById("btn-mob-fire");
+    this.mobFireLeftBtn = document.getElementById("btn-mob-fire-left");
     this.mobAdsBtn = document.getElementById("btn-mob-ads");
     this.mobCrouchBtn = document.getElementById("btn-mob-crouch");
     this.mobReloadBtn = document.getElementById("btn-mob-reload");
@@ -348,7 +350,10 @@ export class HudController {
 
     // Weapon slots, stance & ammo
     this.weaponSlots.forEach((el) => {
-      el.classList.toggle("active", el.dataset.weapon === player.activeWeapon);
+      const wId = el.dataset.weapon;
+      const usable = player.canUseWeapon(wId);
+      el.classList.toggle("active", usable && wId === player.activeWeapon);
+      el.classList.toggle("disabled", !usable);
     });
     if (this.nadeCountEl) {
       this.nadeCountEl.textContent = String(player.ammo.grenade?.mag ?? 0);
@@ -387,8 +392,20 @@ export class HudController {
         this.mobCamBtn.textContent = isThirdPerson ? "3P" : "1P";
         this.mobCamBtn.classList.toggle("active", isThirdPerson);
       }
+      if (this.mobFireBtn) {
+        this.mobFireBtn.classList.toggle("disabled", !player.canAttack());
+      }
+      if (this.mobFireLeftBtn) {
+        this.mobFireLeftBtn.classList.toggle("disabled", !player.canAttack());
+      }
       if (this.mobAdsBtn) {
-        this.mobAdsBtn.classList.toggle("active", isADS);
+        const adsDisabled =
+          player.activeWeapon === "knife" ||
+          player.activeWeapon === "grenade" ||
+          !player.hasLeftArm() ||
+          !player.hasRightArm();
+        this.mobAdsBtn.classList.toggle("active", isADS && !adsDisabled);
+        this.mobAdsBtn.classList.toggle("disabled", adsDisabled);
       }
       if (this.mobCrouchBtn) {
         const isCr = !player.isLegCrippled() && (player.isCrouching || player.crouchAlpha > 0.35);
@@ -398,28 +415,33 @@ export class HudController {
         this.mobFragCountEl.textContent = String(nadeCount);
       }
       if (this.mobFragBtn) {
-        this.mobFragBtn.classList.toggle("empty", nadeCount <= 0);
+        this.mobFragBtn.classList.toggle("empty", nadeCount <= 0 || !player.hasRightArm());
       }
       if (this.mobReloadBtn) {
         const stCur = WEAPON_STATS[player.activeWeapon];
         const amCur = player.ammo[player.activeWeapon];
         const canReload =
+          player.hasRightArm() &&
           amCur &&
           amCur.mag !== Infinity &&
           player.activeWeapon !== "grenade" &&
           amCur.mag < stCur.magSize &&
           amCur.reserve > 0;
+        const reloadDisabled =
+          !player.hasRightArm() || player.activeWeapon === "knife" || player.activeWeapon === "grenade";
         const lowMag =
           canReload && amCur.mag <= Math.ceil(stCur.magSize * 0.25);
         this.mobReloadBtn.classList.toggle("active", !!player.isReloading);
         this.mobReloadBtn.classList.toggle("low-ammo", !!lowMag && !player.isReloading);
+        this.mobReloadBtn.classList.toggle("disabled", reloadDisabled);
       }
     }
     if (this.limbStatusEl) {
       const chips = [];
       if (player.bleedRate > 0) chips.push(`<span class="limb-chip bleed">BLEEDING</span>`);
-      if (!player.hasRightArm()) chips.push(`<span class="limb-chip">DISARMED</span>`);
-      if (!player.hasLeftArm()) chips.push(`<span class="limb-chip">ONE-HANDED</span>`);
+      if (player.hasBothArmsSevered()) chips.push(`<span class="limb-chip">DISARMED</span>`);
+      else if (player.isLeftHandKnifeOnly()) chips.push(`<span class="limb-chip">KNIFE ONLY</span>`);
+      else if (!player.hasLeftArm()) chips.push(`<span class="limb-chip">ONE-HANDED</span>`);
       if (player.hasBothLegsSevered()) chips.push(`<span class="limb-chip">NO LEGS</span>`);
       else if (player.isLegCrippled()) chips.push(`<span class="limb-chip">1 LEG LOST</span>`);
       const limbHtml = chips.join("");
@@ -489,6 +511,6 @@ export class HudController {
       ? 3.5 + oneHandSpreadPx
       : (7 + speed * 1.1 + (player.activeWeapon === "shotgun" ? 8 : 0) + recoilBloom + oneHandSpreadPx) * crouchTighten;
     this.crosshair.style.setProperty("--spread", `${spreadPx.toFixed(1)}px`);
-    this.crosshair.style.opacity = !player.hasRightArm() ? "0.35" : adsSight ? "0" : adsShotgun ? "0.85" : "1";
+    this.crosshair.style.opacity = !player.canAttack() ? "0.35" : adsSight ? "0" : adsShotgun ? "0.85" : "1";
   }
 }

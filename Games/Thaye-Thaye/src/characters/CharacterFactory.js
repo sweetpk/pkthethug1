@@ -396,12 +396,19 @@ export class CharacterFactory {
 
     wrapper.updateMatrixWorld(true);
 
-    // Weapon mount point attached to canonical right hand
+    // Weapon mount points attached to canonical right & left hands
     const weaponMount = new THREE.Group();
     const handWorldScale = new THREE.Vector3(1, 1, 1);
     if (bones["mixamorigRightHand"]) {
       bones["mixamorigRightHand"].add(weaponMount);
       bones["mixamorigRightHand"].getWorldScale(handWorldScale);
+    }
+
+    const leftWeaponMount = new THREE.Group();
+    const leftHandWorldScale = new THREE.Vector3(1, 1, 1);
+    if (bones["mixamorigLeftHand"]) {
+      bones["mixamorigLeftHand"].add(leftWeaponMount);
+      bones["mixamorigLeftHand"].getWorldScale(leftHandWorldScale);
     }
 
     const charInst = {
@@ -415,6 +422,8 @@ export class CharacterFactory {
       restPose,
       weaponMount,
       handWorldScale,
+      leftWeaponMount,
+      leftHandWorldScale,
       template: tpl,
       severedZones: new Set(),
       stumpNodes: [],

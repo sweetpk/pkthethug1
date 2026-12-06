@@ -41,10 +41,15 @@ export class RagdollSystem {
   spawnRagdoll(charInst, hitImpulse, hitBoneZone = "chest", initVel = new THREE.Vector3(), droppedWeaponMesh = null) {
     charInst.root.updateMatrixWorld(true);
 
-    // Detach held weapon from hand & spawn as physical prop if provided
+    // Detach held weapons from right & left hands
     if (charInst.weaponMount) {
       while (charInst.weaponMount.children.length > 0) {
         charInst.weaponMount.remove(charInst.weaponMount.children[0]);
+      }
+    }
+    if (charInst.leftWeaponMount) {
+      while (charInst.leftWeaponMount.children.length > 0) {
+        charInst.leftWeaponMount.remove(charInst.leftWeaponMount.children[0]);
       }
     }
 

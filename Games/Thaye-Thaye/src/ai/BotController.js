@@ -317,6 +317,8 @@ export class BotController {
         } else {
           b.switchWeapon("knife");
         }
+      } else if (b.isLeftHandKnifeOnly() && b.activeWeapon !== "knife") {
+        b.switchWeapon("knife");
       }
     } else if (moveDir.lengthSq() > 0.05) {
       targetYaw = Math.atan2(-moveDir.x, -moveDir.z);
@@ -341,9 +343,9 @@ export class BotController {
       this.burstPauseTimer = Math.max(0, this.burstPauseTimer - dt);
     }
 
-    // 4. Firing / occasional grenade throw decision (disarmed if rightArm was shot off!)
+    // 4. Firing / occasional grenade throw decision (disarmed if both arms severed; left-hand knife only if rightArm severed)
     if (
-      b.hasRightArm() &&
+      b.canAttack() &&
       this.hasLos &&
       this.enemy &&
       this.enemySeenTime >= this.cfg.reactionTime &&
@@ -353,7 +355,7 @@ export class BotController {
       Math.abs(diffYaw) < 0.14
     ) {
       const dist = b.pos.distanceTo(this.enemy.pos);
-      if (this.nadeCooldown <= 0 && b.ammo.grenade?.mag > 0 && dist > 6.5 && dist < 17 && Math.random() < dt * 0.65) {
+      if (b.hasRightArm() && this.nadeCooldown <= 0 && b.ammo.grenade?.mag > 0 && dist > 6.5 && dist < 17 && Math.random() < dt * 0.65) {
         const eye = b.getEyePos();
         const aimDir = new THREE.Vector3(this.enemy.pos.x, this.enemy.pos.y + 1.0, this.enemy.pos.z)
           .sub(eye)

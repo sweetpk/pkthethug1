@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { toToonMaterial, addInkEdges, getToonGradientMap } from "../graphics/CelShaderHelper.js";
+import { toToonMaterial, addInkEdges, getToonGradientMap, getInkEdgeMaterial } from "../graphics/CelShaderHelper.js";
 
 /**
  * Loads the Foundry FPS Arena (.glb + arena_spec.json), enhances lighting/pickups,
@@ -24,7 +24,57 @@ export class ArenaWorld {
     this.triangles = [];
     this.collidableMeshes = [];
     this.clouds = [];
+    this.banners = [];
+    this.pennants = [];
+    this.radars = [];
     this.skyMat = null;
+  }
+
+  _mergeStaticGeos(parts) {
+    const expanded = [];
+    let totalVerts = 0;
+    const v = new THREE.Vector3();
+    const n = new THREE.Vector3();
+    const normMat = new THREE.Matrix3();
+
+    for (const { geo, matrix } of parts) {
+      const pos = geo.attributes.position;
+      const norm = geo.attributes.normal;
+      const idx = geo.index;
+      const count = idx ? idx.count : pos.count;
+      const pArr = new Float32Array(count * 3);
+      const nArr = new Float32Array(count * 3);
+      normMat.getNormalMatrix(matrix);
+
+      for (let i = 0; i < count; i++) {
+        const vi = idx ? idx.getX(i) : i;
+        v.fromBufferAttribute(pos, vi).applyMatrix4(matrix);
+        pArr[i * 3] = v.x;
+        pArr[i * 3 + 1] = v.y;
+        pArr[i * 3 + 2] = v.z;
+        if (norm) {
+          n.fromBufferAttribute(norm, vi).applyMatrix3(normMat).normalize();
+          nArr[i * 3] = n.x;
+          nArr[i * 3 + 1] = n.y;
+          nArr[i * 3 + 2] = n.z;
+        }
+      }
+      expanded.push({ pArr, nArr, count });
+      totalVerts += count;
+    }
+
+    const outPos = new Float32Array(totalVerts * 3);
+    const outNorm = new Float32Array(totalVerts * 3);
+    let off = 0;
+    for (const e of expanded) {
+      outPos.set(e.pArr, off);
+      outNorm.set(e.nArr, off);
+      off += e.count * 3;
+    }
+    const merged = new THREE.BufferGeometry();
+    merged.setAttribute("position", new THREE.BufferAttribute(outPos, 3));
+    merged.setAttribute("normal", new THREE.BufferAttribute(outNorm, 3));
+    return merged;
   }
 
   async load() {
@@ -40,6 +90,7 @@ export class ArenaWorld {
     this._setupLighting();
     this._setupSkyboxAndClouds();
     this._enhanceMaterialsAndCollectTriangles();
+    this._buildCosmeticUpgrades();
     this._setupSpawnsAndPickups();
     this._buildWaypoints();
   }
@@ -147,23 +198,6 @@ export class ArenaWorld {
     skyDome.name = "CelSkybox";
     this.scene.add(skyDome);
 
-    // Distant cel-shaded industrial skyline & ridge silhouettes in clean cool sky blue
-    const ridgeMat = new THREE.MeshBasicMaterial({ color: 0x457cb3 });
-    const spireMat = new THREE.MeshBasicMaterial({ color: 0x356598 });
-    for (let i = 0; i < 20; i++) {
-      const ang = (i / 20) * Math.PI * 2 + 0.15;
-      const dist = 48 + (i % 3) * 8;
-      const w = 10 + (i % 4) * 4;
-      const h = 7 + ((i * 5) % 8) * 1.6;
-      const bldg = new THREE.Mesh(
-        new THREE.BoxGeometry(w, h, 5),
-        i % 2 === 0 ? ridgeMat : spireMat
-      );
-      bldg.position.set(Math.cos(ang) * dist, h * 0.45 - 1, Math.sin(ang) * dist);
-      bldg.lookAt(0, bldg.position.y, 0);
-      this.scene.add(bldg);
-    }
-
     // Crisp sculpted cel-shaded cumulus clouds: front faces write depth FIRST (renderOrder 1),
     // BackSide outline draws SECOND (renderOrder 2) so inner intersecting seams never show!
     const cloudMat = new THREE.MeshToonMaterial({
@@ -257,9 +291,15 @@ export class ArenaWorld {
         obj.material = toToonMaterial(origMat);
       }
 
-      // Skip shadow casting on floor/small pads, enable on structures
+      // Skip shadow casting on floor/pads & high non-playable trim for mobile performance
       const isFloor = name === "Arena_Floor" || name.startsWith("Floor_");
-      obj.castShadow = !isFloor && !name.includes("Glow");
+      const isHighTrim =
+        name.startsWith("WallLouver_") ||
+        name.startsWith("BlastDoor_") ||
+        name.startsWith("Bastion_Cap_") ||
+        name.startsWith("Bastion_Mast_") ||
+        name.startsWith("Bastion_Beacon_");
+      obj.castShadow = !isFloor && !isHighTrim && !name.includes("Glow");
       obj.receiveShadow = true;
 
       // Add comic-book ink edges on structural & cover props
@@ -267,8 +307,14 @@ export class ArenaWorld {
         addInkEdges(obj, isFloor ? 45 : 26);
       }
 
-      // Do not collide with decorative glow pads
-      const isNonSolid = name.includes("Glow") || name.startsWith("WallLight_");
+      // Do not collide with decorative glow pads or high/unreachable cosmetic trim
+      const isNonSolid =
+        name.includes("Glow") ||
+        name.startsWith("WallLight_") ||
+        name.startsWith("WallLouver_") ||
+        name.startsWith("Bastion_Cap_") ||
+        name.startsWith("Bastion_Mast_") ||
+        name.startsWith("Bastion_Beacon_");
       if (isNonSolid) return;
 
       this.collidableMeshes.push(obj);
@@ -451,22 +497,25 @@ export class ArenaWorld {
       { id: 18, p: [13.8, 4.2, 0.2], tier: 0 },
       { id: 19, p: [13.8, -4.0, 0.2], tier: 0 },
       { id: 20, p: [12.5, -10.0, 0.2], tier: 0 },
-      // West Ramp & Stairs & Deck (Z = 2.0)
-      { id: 21, p: [-9.5, -9.8, 0.2], tier: 0 },
-      { id: 22, p: [-9.5, -4.0, 2.1], tier: 2 },
-      { id: 23, p: [-9.5, 0.0, 2.1], tier: 2 }, // Armor W
-      { id: 24, p: [-9.5, 4.0, 2.1], tier: 2 },
-      { id: 25, p: [-9.5, 9.8, 0.2], tier: 0 },
-      // East Ramp & Stairs & Deck (Z = 2.0)
-      { id: 26, p: [9.5, -9.8, 0.2], tier: 0 },
-      { id: 27, p: [9.5, -4.0, 2.1], tier: 2 },
-      { id: 28, p: [9.5, 0.0, 2.1], tier: 2 }, // Armor E
-      { id: 29, p: [9.5, 4.0, 2.1], tier: 2 },
-      { id: 30, p: [9.5, 9.8, 0.2], tier: 0 },
-      // Center Hub (Z = 2.4)
-      { id: 31, p: [-3.4, 0.0, 2.5], tier: 3 },
-      { id: 32, p: [0.0, 0.0, 2.55], tier: 3 }, // Heavy Pickup
-      { id: 33, p: [3.4, 0.0, 2.5], tier: 3 },
+      // West Ramp & Stairs & Deck (Z = 2.70)
+      { id: 21, p: [-9.5, -10.5, 0.2], tier: 0 },
+      { id: 22, p: [-9.5, -4.0, 2.8], tier: 2 },
+      { id: 23, p: [-9.5, 0.0, 2.8], tier: 2 }, // Armor W
+      { id: 24, p: [-9.5, 4.0, 2.8], tier: 2 },
+      { id: 25, p: [-9.5, 10.5, 0.2], tier: 0 },
+      // East Ramp & Stairs & Deck (Z = 2.70)
+      { id: 26, p: [9.5, -10.5, 0.2], tier: 0 },
+      { id: 27, p: [9.5, -4.0, 2.8], tier: 2 },
+      { id: 28, p: [9.5, 0.0, 2.8], tier: 2 }, // Armor E
+      { id: 29, p: [9.5, 4.0, 2.8], tier: 2 },
+      { id: 30, p: [9.5, 10.5, 0.2], tier: 0 },
+      // Center Hub (Z = 3.00)
+      { id: 31, p: [-3.4, 0.0, 3.10], tier: 3 },
+      { id: 32, p: [0.0, 0.0, 3.15], tier: 3 }, // Heavy Pickup
+      { id: 33, p: [3.4, 0.0, 3.10], tier: 3 },
+      // Under-deck clear passages
+      { id: 34, p: [-9.5, 0.0, 0.2], tier: 0 },
+      { id: 35, p: [9.5, 0.0, 0.2], tier: 0 },
     ];
 
     this.waypoints = raw.map((w) => ({
@@ -482,6 +531,7 @@ export class ArenaWorld {
       [18, 19], [19, 20], [20, 11], [10, 12], [12, 13], [13, 14], [14, 11],
       [12, 21], [14, 26], [17, 21], [20, 26], [21, 9], [26, 9],
       [6, 7], [6, 8], [7, 4], [8, 4], [7, 5], [8, 5],
+      [7, 34], [34, 15], [34, 16], [8, 35], [35, 18], [35, 19],
       [21, 22], [22, 23], [23, 24], [24, 25],
       [26, 27], [27, 28], [28, 29], [29, 30],
       [23, 31], [31, 32], [32, 33], [33, 28],
@@ -493,6 +543,249 @@ export class ArenaWorld {
     }
   }
 
+  _buildCosmeticUpgrades() {
+    const makeCanvasTex = (w, h, drawFn) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      drawFn(ctx, w, h);
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 2;
+      return tex;
+    };
+
+    const unitPlaneGeo = new THREE.PlaneGeometry(1, 1);
+    const makeDecalMat = (tex) =>
+      new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+
+    const addFloorDecal = (mat, x, y, z, w, h, rotY = 0) => {
+      const mesh = new THREE.Mesh(unitPlaneGeo, mat);
+      mesh.rotation.order = "YXZ";
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.rotation.z = rotY;
+      mesh.position.set(x, y, z);
+      mesh.scale.set(w, h, 1);
+      mesh.renderOrder = 2;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      this.scene.add(mesh);
+      return mesh;
+    };
+
+    // 1. Clean geometric tactical rings on Floor_Center_Pad + Center_Hub_Deck (zero text)
+    const emblemTex = makeCanvasTex(256, 256, (ctx, w, h) => {
+      const cx = w / 2, cy = h / 2;
+      ctx.strokeStyle = "rgba(250, 204, 21, 0.72)";
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 108, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = "rgba(36, 216, 255, 0.65)";
+      ctx.lineWidth = 4;
+      ctx.setLineDash([14, 9]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, 88, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = "rgba(250, 204, 21, 0.85)";
+      for (let i = 0; i < 4; i++) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate((i * Math.PI) / 2);
+        ctx.fillRect(-7, -119, 14, 18);
+        ctx.restore();
+      }
+    });
+    const emblemMat = makeDecalMat(emblemTex);
+    addFloorDecal(emblemMat, 0, 3.008, 0, 4.4, 4.4, 0);
+
+    // 2. Ramp & Stair Approach Hazard Chevrons + Underpass Lane Stripes + Deck Borders
+    const chevronTex = makeCanvasTex(128, 64, (ctx, w, h) => {
+      ctx.fillStyle = "rgba(15, 20, 28, 0.55)";
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = "#f59e0b";
+      ctx.lineWidth = 9;
+      for (let x = -20; x < w + 20; x += 24) {
+        ctx.beginPath();
+        ctx.moveTo(x, h);
+        ctx.lineTo(x + 14, 0);
+        ctx.stroke();
+      }
+      ctx.fillStyle = "rgba(36, 216, 255, 0.92)";
+      ctx.beginPath();
+      ctx.moveTo(w * 0.5, 10);
+      ctx.lineTo(w * 0.62, 31);
+      ctx.lineTo(w * 0.54, 31);
+      ctx.lineTo(w * 0.54, 54);
+      ctx.lineTo(w * 0.46, 54);
+      ctx.lineTo(w * 0.46, 31);
+      ctx.lineTo(w * 0.38, 31);
+      ctx.closePath();
+      ctx.fill();
+    });
+    const chevronMat = makeDecalMat(chevronTex);
+    addFloorDecal(chevronMat, -9.5, 0.015, 10.65, 2.7, 1.0, 0);
+    addFloorDecal(chevronMat, 9.5, 0.015, 10.65, 2.7, 1.0, 0);
+    addFloorDecal(chevronMat, -9.5, 0.015, -10.65, 2.7, 1.0, Math.PI);
+    addFloorDecal(chevronMat, 9.5, 0.015, -10.65, 2.7, 1.0, Math.PI);
+
+    const laneTex = makeCanvasTex(128, 128, (ctx, w, h) => {
+      ctx.strokeStyle = "rgba(250, 204, 21, 0.55)";
+      ctx.lineWidth = 5;
+      ctx.setLineDash([12, 9]);
+      ctx.strokeRect(9, 6, w - 18, h - 12);
+    });
+    const laneMat = makeDecalMat(laneTex);
+    addFloorDecal(laneMat, -9.5, 0.014, 0, 2.4, 6.2, 0);
+    addFloorDecal(laneMat, 9.5, 0.014, 0, 2.4, 6.2, 0);
+
+    const deckTopTex = makeCanvasTex(128, 256, (ctx, w, h) => {
+      ctx.strokeStyle = "rgba(36, 216, 255, 0.5)";
+      ctx.lineWidth = 5;
+      ctx.strokeRect(10, 10, w - 20, h - 20);
+      ctx.fillStyle = "rgba(250, 204, 21, 0.45)";
+      ctx.fillRect(10, 10, w - 20, 7);
+      ctx.fillRect(10, h - 17, w - 20, 7);
+    });
+    const deckTopMat = makeDecalMat(deckTopTex);
+    addFloorDecal(deckTopMat, -9.5, 2.708, 0, 3.2, 7.6, 0);
+    addFloorDecal(deckTopMat, 9.5, 2.708, 0, 3.2, 7.6, 0);
+
+    // 3. Animated Hanging Tactical Banners on high perimeter walls (centered below louvers, swinging outward)
+    const bannerConfigs = [
+      { pos: [-10.2, 5.38, -15.66], rotY: 0, cyan: true },
+      { pos: [10.2, 5.38, -15.66], rotY: 0, cyan: true },
+      { pos: [-10.2, 5.38, 15.66], rotY: Math.PI, cyan: false },
+      { pos: [10.2, 5.38, 15.66], rotY: Math.PI, cyan: false },
+      { pos: [-15.66, 5.38, -10.2], rotY: Math.PI / 2, cyan: false },
+      { pos: [-15.66, 5.38, 10.2], rotY: Math.PI / 2, cyan: false },
+      { pos: [15.66, 5.38, -10.2], rotY: -Math.PI / 2, cyan: true },
+      { pos: [15.66, 5.38, 10.2], rotY: -Math.PI / 2, cyan: true },
+    ];
+
+    const gradMap = getToonGradientMap();
+    const edgeMat = getInkEdgeMaterial();
+    const barGeo = new THREE.BoxGeometry(1.5, 0.1, 0.1);
+    const strutGeo = new THREE.BoxGeometry(0.08, 0.08, 0.36);
+    const barMat = new THREE.MeshToonMaterial({ color: 0x1e293b, gradientMap: gradMap });
+    const clothGeo = new THREE.BoxGeometry(1.25, 1.75, 0.04);
+    const clothEdgesGeo = new THREE.EdgesGeometry(clothGeo, 26);
+    const emblemGeo = new THREE.BoxGeometry(0.65, 0.22, 0.055);
+    const cyanBannerMat = new THREE.MeshToonMaterial({ color: 0x14b8d4, gradientMap: gradMap });
+    const amberBannerMat = new THREE.MeshToonMaterial({ color: 0xf59e0b, gradientMap: gradMap });
+    const yellowStripeMat = new THREE.MeshToonMaterial({ color: 0xfacc15, gradientMap: gradMap });
+
+    const staticBarParts = [];
+    const barDummy = new THREE.Object3D();
+    const strutDummy = new THREE.Object3D();
+
+    for (let i = 0; i < bannerConfigs.length; i++) {
+      const cfg = bannerConfigs[i];
+      barDummy.position.set(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
+      barDummy.rotation.set(0, cfg.rotY, 0);
+      barDummy.scale.set(1, 1, 1);
+      barDummy.updateMatrix();
+      staticBarParts.push({ geo: barGeo, matrix: barDummy.matrix.clone() });
+
+      for (const sx of [-0.58, 0.58]) {
+        strutDummy.position.set(sx, 0, -0.18);
+        strutDummy.updateMatrix();
+        staticBarParts.push({
+          geo: strutGeo,
+          matrix: new THREE.Matrix4().multiplyMatrices(barDummy.matrix, strutDummy.matrix),
+        });
+      }
+
+      const clothPivot = new THREE.Group();
+      clothPivot.rotation.order = "YXZ";
+      clothPivot.position.set(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
+      clothPivot.rotation.y = cfg.rotY;
+
+      const cloth = new THREE.Mesh(clothGeo, cfg.cyan ? cyanBannerMat : amberBannerMat);
+      cloth.position.y = -0.92;
+      const clothEdges = new THREE.LineSegments(clothEdgesGeo, edgeMat);
+      cloth.add(clothEdges);
+
+      const emblem = new THREE.Mesh(emblemGeo, cfg.cyan ? yellowStripeMat : barMat);
+      emblem.position.y = -0.84;
+
+      clothPivot.add(cloth, emblem);
+      this.scene.add(clothPivot);
+      this.banners.push({ group: clothPivot, phase: i * 0.85 });
+    }
+    barGeo.dispose();
+    strutGeo.dispose();
+    const mergedBars = new THREE.Mesh(this._mergeStaticGeos(staticBarParts), barMat);
+    mergedBars.matrixAutoUpdate = false;
+    mergedBars.updateMatrix();
+    this.scene.add(mergedBars);
+
+    // 4. Corner Bastion Pennants & Spinning Radar Dishes (shared geos & mats, merged static stems)
+    const bastionCorners = [
+      { x: 15.2, z: -15.2, cyan: true },
+      { x: -15.2, z: -15.2, cyan: true },
+      { x: 15.2, z: 15.2, cyan: false },
+      { x: -15.2, z: 15.2, cyan: false },
+    ];
+    const flagGeo = new THREE.BoxGeometry(1.35, 0.42, 0.04);
+    const flagEdgesGeo = new THREE.EdgesGeometry(flagGeo, 26);
+    const cyanFlagMat = new THREE.MeshToonMaterial({ color: 0x22d3ee, gradientMap: gradMap });
+    const amberFlagMat = new THREE.MeshToonMaterial({ color: 0xf59e0b, gradientMap: gradMap });
+
+    const stemGeo = new THREE.CylinderGeometry(0.1, 0.14, 0.45, 6);
+    const dishGeo = new THREE.BoxGeometry(0.95, 0.42, 0.12);
+    const dishEdgesGeo = new THREE.EdgesGeometry(dishGeo, 26);
+    const stemMat = new THREE.MeshToonMaterial({ color: 0x334155, gradientMap: gradMap });
+    const dishMat = new THREE.MeshToonMaterial({ color: 0x94a3b8, gradientMap: gradMap });
+    const staticStemParts = [];
+
+    for (let i = 0; i < bastionCorners.length; i++) {
+      const bc = bastionCorners[i];
+      const penPivot = new THREE.Group();
+      penPivot.position.set(bc.x, 10.55, bc.z);
+      const flag = new THREE.Mesh(flagGeo, bc.cyan ? cyanFlagMat : amberFlagMat);
+      flag.position.x = 0.72;
+      flag.add(new THREE.LineSegments(flagEdgesGeo, edgeMat));
+      penPivot.add(flag);
+      this.scene.add(penPivot);
+      this.pennants.push({ group: penPivot, phase: i * 1.3 });
+
+      const rx = bc.x + (bc.x > 0 ? -0.95 : 0.95);
+      const rz = bc.z + (bc.z > 0 ? -0.95 : 0.95);
+      barDummy.position.set(rx, 8.75, rz);
+      barDummy.rotation.set(0, 0, 0);
+      barDummy.scale.set(1, 1, 1);
+      barDummy.updateMatrix();
+      staticStemParts.push({ geo: stemGeo, matrix: barDummy.matrix.clone() });
+
+      const dishPivot = new THREE.Group();
+      dishPivot.position.set(rx, 8.75, rz);
+      const dish = new THREE.Mesh(dishGeo, dishMat);
+      dish.position.set(0, 0.34, 0);
+      dish.rotation.x = -0.35;
+      dish.add(new THREE.LineSegments(dishEdgesGeo, edgeMat));
+      dishPivot.add(dish);
+      this.scene.add(dishPivot);
+      this.radars.push({ group: dishPivot, speed: (i % 2 === 0 ? 1 : -1) * 0.85 });
+    }
+    stemGeo.dispose();
+    const mergedStems = new THREE.Mesh(this._mergeStaticGeos(staticStemParts), stemMat);
+    mergedStems.matrixAutoUpdate = false;
+    mergedStems.updateMatrix();
+    this.scene.add(mergedStems);
+  }
+
   updatePickups(dt, time, tickRespawns = true) {
     if (this.skyMat) {
       this.skyMat.uniforms.uTime.value = time;
@@ -500,6 +793,15 @@ export class ArenaWorld {
     for (const c of this.clouds) {
       c.group.position.x += c.speed * dt;
       if (c.group.position.x > 62) c.group.position.x = -62;
+    }
+    for (const b of this.banners) {
+      b.group.rotation.x = -(0.055 + Math.sin(time * 2.1 + b.phase) * 0.04);
+    }
+    for (const p of this.pennants) {
+      p.group.rotation.y = 0.35 + Math.sin(time * 3.8 + p.phase) * 0.24;
+    }
+    for (const r of this.radars) {
+      r.group.rotation.y += r.speed * dt;
     }
     for (const pk of this.pickups) {
       if (pk.active) {
@@ -592,10 +894,10 @@ export class ArenaWorld {
   }
 
   /**
-   * Moves an upright character capsule (feet at pos.y, height 1.75m, radius 0.38m)
-   * with step-up (stairs/curbs) and wall sliding.
+   * Moves an upright character capsule (feet at pos.y, height 1.76m, radius 0.36m)
+   * with smooth step-up/step-down (stairs/ramps) and wall sliding.
    */
-  moveCharacter(pos, vel, radius, height, dt) {
+  moveCharacter(pos, vel, radius, height, dt, wasGrounded = false) {
     const stepHeight = 0.34;
     const prevY = pos.y;
 
@@ -606,6 +908,12 @@ export class ArenaWorld {
 
     let grounded = false;
     let onSteel = false;
+    let subGrounded = wasGrounded;
+
+    const lowY = Math.min(stepHeight + radius, Math.max(radius, height - radius));
+    const headY = Math.max(lowY, height - radius);
+    const midY = (lowY + headY) * 0.5;
+    const yOffsets = [lowY, midY, headY];
 
     for (let s = 0; s < substeps; s++) {
       pos.x += vel.x * subDt;
@@ -625,15 +933,13 @@ export class ArenaWorld {
 
       const closest = new THREE.Vector3();
       const sphereCenter = new THREE.Vector3();
-      // Sample 3 spheres along the capsule: ankle (stepHeight + radius), mid, head
-      const yOffsets = [stepHeight + 0.18, height * 0.55, height - radius];
 
-      // 1. Resolve walls/sides first
+      // 1. Resolve walls/sides first (using sphere-chord horizontal separation)
       for (let iter = 0; iter < 2; iter++) {
         for (const tri of tris) {
           if (tri.maxY < pos.y - 0.05 || tri.minY > pos.y + height + 0.05) continue;
-          // Skip mostly horizontal floor/ceiling faces in wall pass
-          if (Math.abs(tri.normal.y) > 0.68) continue;
+          // Skip walkable floors & overhead ceilings in wall pass
+          if (Math.abs(tri.normal.y) > 0.60) continue;
 
           for (const yo of yOffsets) {
             sphereCenter.set(pos.x, pos.y + yo, pos.z);
@@ -641,28 +947,26 @@ export class ArenaWorld {
             const dx = sphereCenter.x - closest.x;
             const dy = sphereCenter.y - closest.y;
             const dz = sphereCenter.z - closest.z;
-            const d2 = dx * dx + dy * dy + dz * dz;
-            if (d2 < radius * radius && d2 > 1e-10) {
-              const d = Math.sqrt(d2);
-              const push = radius - d;
-              const nx = dx / d;
-              const nz = dz / d;
-              const horizLen = Math.hypot(nx, nz);
-              if (horizLen > 0.15) {
-                pos.x += (nx / horizLen) * push;
-                pos.z += (nz / horizLen) * push;
-                const vn = vel.x * nx + vel.z * nz;
-                if (vn < 0) {
-                  vel.x -= vn * nx;
-                  vel.z -= vn * nz;
-                }
+            const horizD2 = dx * dx + dz * dz;
+            const vertRem = radius * radius - dy * dy;
+            if (vertRem > 0 && horizD2 < vertRem && horizD2 > 1e-10) {
+              const horizD = Math.sqrt(horizD2);
+              const push = Math.sqrt(vertRem) - horizD;
+              const nx = dx / horizD;
+              const nz = dz / horizD;
+              pos.x += nx * push;
+              pos.z += nz * push;
+              const vn = vel.x * nx + vel.z * nz;
+              if (vn < 0) {
+                vel.x -= vn * nx;
+                vel.z -= vn * nz;
               }
             }
           }
         }
       }
 
-      // 2. Floor & Step-up & Ceiling check
+      // 2. Floor & Step-up/down & Ceiling check
       let bestFloorY = -Infinity;
       let floorSteel = false;
       let ceilY = Infinity;
@@ -671,7 +975,7 @@ export class ArenaWorld {
         if (tri.maxX < pos.x - radius || tri.minX > pos.x + radius) continue;
         if (tri.maxZ < pos.z - radius || tri.minZ > pos.z + radius) continue;
 
-        // Walkable slope (normal.y > 0.60 covers ~53 deg, ramps are ~21.8 deg)
+        // Walkable slope (normal.y > 0.60 covers ~53 deg, ramps are ~25 deg)
         if (tri.normal.y > 0.60) {
           if (tri.minY > pos.y + stepHeight + 0.1) continue;
           // Sample support point at feet
@@ -684,7 +988,7 @@ export class ArenaWorld {
               floorSteel = tri.isSteel;
             }
           }
-        } else if (tri.normal.y < -0.65) {
+        } else if (tri.normal.y < -0.60) {
           // Ceiling check
           sphereCenter.set(pos.x, pos.y + height - radius, pos.z);
           this._closestPointOnTri(sphereCenter, tri.a, tri.b, tri.c, closest);
@@ -695,8 +999,9 @@ export class ArenaWorld {
         }
       }
 
-      if (bestFloorY > -Infinity && pos.y <= bestFloorY + 0.08 && vel.y <= 1.2) {
-        // Smooth step-up if climbing stairs/ramps
+      const snapTolerance = subGrounded && vel.y <= 0.5 ? 0.28 : 0.08;
+      if (bestFloorY > -Infinity && pos.y <= bestFloorY + snapTolerance && vel.y <= 1.2) {
+        // Smooth step-up if climbing stairs/ramps, smooth step-down when descending
         if (bestFloorY > pos.y) {
           pos.y = THREE.MathUtils.lerp(pos.y, bestFloorY, 0.65);
           if (bestFloorY - pos.y < 0.03) pos.y = bestFloorY;
@@ -705,7 +1010,10 @@ export class ArenaWorld {
         }
         if (vel.y < 0) vel.y = 0;
         grounded = true;
+        subGrounded = true;
         onSteel = floorSteel;
+      } else {
+        subGrounded = false;
       }
 
       if (ceilY < pos.y + height) {

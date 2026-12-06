@@ -551,6 +551,12 @@ body {
   color: #f8fafc;
 }
 
+.w-slot.disabled {
+  opacity: 0.22;
+  filter: grayscale(0.8);
+  pointer-events: none;
+}
+
 .w-key {
   display: inline-flex;
   align-items: center;
@@ -1499,10 +1505,11 @@ body.touch-mode #hud .mobile-touch-layer {
 body.touch-mode .mob-util-bar {
   position: absolute;
   top: max(8px, env(safe-area-inset-top));
-  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  left: auto;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   pointer-events: auto;
   z-index: 25;
 }
@@ -1527,37 +1534,49 @@ body.touch-mode .mob-util-btn:active {
   color: #ffffff;
 }
 
-/* Move Vitals to Top-Left below Utility Bar on Mobile */
+/* Lower-Left 1P / 3P Toggle beside Joystick (PUBG/BGMI FPP/TPP placement) */
+body.touch-mode .mob-cam-btn {
+  position: absolute;
+  left: max(154px, calc(env(safe-area-inset-left) + 148px));
+  bottom: max(10px, env(safe-area-inset-bottom));
+  padding: 5px 8px;
+  pointer-events: auto;
+  z-index: 26;
+}
+
+/* Move Vitals to Bottom-Center directly above Weapon Strip (PUBG/BGMI style) */
 body.touch-mode .hud-vitals-wrap {
-  top: calc(max(8px, env(safe-area-inset-top)) + 30px);
-  bottom: auto;
-  left: max(12px, env(safe-area-inset-left));
+  top: auto;
+  bottom: calc(max(6px, env(safe-area-inset-bottom)) + 32px);
+  left: 50%;
+  transform: translateX(-50%);
+  align-items: center;
   gap: 3px;
   z-index: 22;
 }
 
 body.touch-mode .hud-vitals {
-  width: 158px;
-  padding: 5px 8px;
-  gap: 4px;
-  background: rgba(10, 14, 21, 0.64);
+  width: 216px;
+  padding: 4px 8px;
+  gap: 3px;
+  background: rgba(10, 14, 21, 0.66);
 }
 
 body.touch-mode .vital-row {
-  grid-template-columns: 40px 1fr 24px;
+  grid-template-columns: 38px 1fr 24px;
   gap: 5px;
 }
 
 body.touch-mode .vital-tag {
-  font-size: 8.5px;
+  font-size: 8px;
 }
 
 body.touch-mode .vital-bar-bg {
-  height: 6px;
+  height: 5px;
 }
 
 body.touch-mode .vital-num {
-  font-size: 12.5px;
+  font-size: 11px;
 }
 
 body.touch-mode .stance-pill {
@@ -1567,13 +1586,14 @@ body.touch-mode .stance-pill {
   cursor: pointer;
 }
 
-/* Hide duplicate 1P/3P pill inside vitals on mobile (already in top-left utility bar) */
+/* Hide duplicate 1P/3P pill inside vitals on mobile (using dedicated lower-left button) */
 body.touch-mode .cam-mode-pill {
   display: none;
 }
 
 body.touch-mode .limb-status {
-  max-width: 175px;
+  max-width: 220px;
+  justify-content: center;
 }
 
 /* Compact Top-Center Match Bar on Mobile */
@@ -1613,7 +1633,7 @@ body.touch-mode .mini-pill {
   white-space: nowrap;
 }
 
-/* Compact Center Combat Alerts on Mobile (keep crosshair clear) */
+/* Compact Center Combat Alerts on Mobile (keep crosshair & bottom vitals clear) */
 body.touch-mode .grenade-warning {
   top: 27%;
   padding: 4px 10px;
@@ -1621,21 +1641,23 @@ body.touch-mode .grenade-warning {
 }
 
 body.touch-mode .reload-prompt {
-  top: 60%;
+  top: 56%;
   font-size: 9.5px;
 }
 
 body.touch-mode .kill-banner {
-  top: 68%;
+  top: 63%;
   padding: 4px 12px;
   font-size: 10.5px;
   white-space: nowrap;
 }
 
-/* Compact Top-Right Kill Feed on Mobile */
+/* Top-Left Kill Feed on Mobile (PUBG/BGMI Style) */
 body.touch-mode .kill-feed {
-  top: max(10px, env(safe-area-inset-top));
-  right: max(14px, env(safe-area-inset-right));
+  top: max(8px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  right: auto;
+  align-items: flex-start;
   gap: 4px;
 }
 
@@ -1644,27 +1666,27 @@ body.touch-mode .kf-item {
   font-size: 9.5px;
 }
 
-/* Dock Weapon Loadout & Ammo at Bottom-Center between Both Thumbs */
+/* Dock Weapon Loadout & Ammo at Bottom-Center between Both Thumbs (PUBG/BGMI Style) */
 body.touch-mode .hud-weapons {
-  bottom: max(10px, env(safe-area-inset-bottom));
+  bottom: max(6px, env(safe-area-inset-bottom));
   left: 50%;
   right: auto;
   transform: translateX(-50%);
   flex-direction: row;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   z-index: 25;
   pointer-events: auto;
 }
 
 body.touch-mode .weapon-slots {
-  gap: 4px;
+  gap: 3px;
 }
 
 body.touch-mode .w-slot {
-  padding: 6px 8px;
-  font-size: 9px;
-  gap: 3px;
+  padding: 4px 6px;
+  font-size: 8.5px;
+  gap: 2px;
   border-radius: 5px;
   background: rgba(10, 14, 21, 0.74);
   opacity: 0.84;
@@ -1685,20 +1707,20 @@ body.touch-mode .w-key {
 }
 
 body.touch-mode .ammo-readout {
-  padding: 4px 8px;
+  padding: 3px 6px;
   align-items: baseline;
-  gap: 3px;
+  gap: 2px;
   pointer-events: auto;
   cursor: pointer;
 }
 
 body.touch-mode .ammo-mag {
-  font-size: 16px;
+  font-size: 14px;
 }
 
 body.touch-mode .ammo-sep,
 body.touch-mode .ammo-reserve {
-  font-size: 11px;
+  font-size: 10px;
 }
 
 /* Left Virtual Thumbstick */
@@ -1710,6 +1732,7 @@ body.touch-mode .mob-joy-zone {
   height: 62%;
   pointer-events: auto;
   touch-action: none;
+  z-index: 1;
 }
 
 body.touch-mode .mob-joy-base {
@@ -1782,19 +1805,20 @@ body.touch-mode .mob-look-zone {
   position: absolute;
   right: 0;
   top: 0;
-  width: 56%;
+  width: 58%;
   height: 100%;
   pointer-events: auto;
   touch-action: none;
+  z-index: 1;
 }
 
-/* Right-Thumb Tactical Action Arc */
+/* Right-Thumb PUBG/BGMI Action Cluster */
 body.touch-mode .mob-action-cluster {
   position: absolute;
-  right: max(18px, calc(env(safe-area-inset-right) + 12px));
-  bottom: max(16px, calc(env(safe-area-inset-bottom) + 10px));
-  width: 175px;
-  height: 175px;
+  right: max(8px, env(safe-area-inset-right));
+  bottom: max(6px, env(safe-area-inset-bottom));
+  width: 196px;
+  height: 210px;
   pointer-events: none;
   z-index: 24;
 }
@@ -1815,7 +1839,12 @@ body.touch-mode .mob-btn {
   cursor: pointer;
   backdrop-filter: blur(6px);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.42);
-  transition: transform 0.08s ease, background 0.12s ease, border-color 0.12s ease;
+  transition: transform 0.08s ease, background 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+}
+
+body.touch-mode .mob-btn.disabled {
+  opacity: 0.3;
+  pointer-events: none;
 }
 
 body.touch-mode .mob-btn:active,
@@ -1832,22 +1861,42 @@ body.touch-mode .mob-btn-icon {
 }
 
 body.touch-mode .mob-btn-lbl {
-  font-size: 8px;
+  font-size: 7.5px;
   font-weight: 900;
   letter-spacing: 0.08em;
   line-height: 1;
 }
 
-/* Primary FIRE Button (supports Hold & Drag to Aim) */
+/* Primary Right FIRE Button (Hold & Drag to Aim) */
 body.touch-mode .mob-btn-fire {
-  right: 8px;
-  bottom: 8px;
-  width: 76px;
-  height: 76px;
+  right: 58px;
+  bottom: 50px;
+  width: 68px;
+  height: 68px;
   background: radial-gradient(circle at 35% 35%, rgba(245, 158, 11, 0.88), rgba(220, 38, 38, 0.85));
   border: 2.5px solid #fde68a;
   color: #ffffff;
   box-shadow: 0 0 22px rgba(245, 158, 11, 0.38);
+}
+
+/* Secondary Fixed Left FIRE Button above Movement Joystick (PUBG/BGMI Dual-Fire) */
+body.touch-mode .mob-btn-fire-left {
+  left: max(22px, calc(env(safe-area-inset-left) + 16px));
+  right: auto;
+  bottom: max(158px, calc(env(safe-area-inset-bottom) + 152px));
+  width: 56px;
+  height: 56px;
+  z-index: 26;
+}
+
+body.touch-mode .mob-btn-fire-left .mob-fire-reticle {
+  width: 18px;
+  height: 18px;
+  margin-bottom: 2px;
+}
+
+body.touch-mode .mob-btn-fire-left .mob-btn-lbl {
+  font-size: 8.5px;
 }
 
 body.touch-mode .mob-btn-fire.active,
@@ -1859,8 +1908,8 @@ body.touch-mode .mob-btn-fire:active {
 }
 
 body.touch-mode .mob-fire-reticle {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   border: 2px solid #ffffff;
   position: relative;
@@ -1876,14 +1925,14 @@ body.touch-mode .mob-fire-reticle::after {
 
 body.touch-mode .mob-fire-reticle::before {
   width: 2px;
-  height: 10px;
+  height: 9px;
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
 }
 
 body.touch-mode .mob-fire-reticle::after {
-  width: 10px;
+  width: 9px;
   height: 2px;
   left: 50%;
   top: 50%;
@@ -1891,24 +1940,24 @@ body.touch-mode .mob-fire-reticle::after {
 }
 
 body.touch-mode .mob-btn-fire .mob-btn-lbl {
-  font-size: 10px;
+  font-size: 9.5px;
   letter-spacing: 0.12em;
 }
 
-/* Ergonomic Surrounding Arc Buttons */
+/* PUBG/BGMI Right-Edge Scope / Jump / Crouch & Lower-Right Reload / Frag */
 body.touch-mode .mob-btn-ads {
-  right: 98px;
-  bottom: 6px;
-  width: 50px;
-  height: 50px;
+  right: 4px;
+  bottom: 100px;
+  width: 48px;
+  height: 48px;
   border-color: rgba(36, 216, 255, 0.48);
 }
 
 body.touch-mode .mob-btn-crouch {
-  right: 104px;
-  bottom: 64px;
-  width: 46px;
-  height: 46px;
+  right: 4px;
+  bottom: 48px;
+  width: 44px;
+  height: 44px;
 }
 
 body.touch-mode .mob-btn-crouch.active {
@@ -1918,17 +1967,17 @@ body.touch-mode .mob-btn-crouch.active {
 }
 
 body.touch-mode .mob-btn-jump {
-  right: 58px;
-  bottom: 98px;
-  width: 50px;
-  height: 50px;
+  right: 4px;
+  bottom: 156px;
+  width: 46px;
+  height: 46px;
 }
 
 body.touch-mode .mob-btn-reload {
-  right: 4px;
-  bottom: 96px;
-  width: 46px;
-  height: 46px;
+  right: 60px;
+  bottom: 2px;
+  width: 40px;
+  height: 40px;
 }
 
 body.touch-mode .mob-btn-reload.low-ammo {
@@ -1938,10 +1987,10 @@ body.touch-mode .mob-btn-reload.low-ammo {
 }
 
 body.touch-mode .mob-btn-frag {
-  right: 114px;
-  bottom: 118px;
-  width: 44px;
-  height: 44px;
+  right: 110px;
+  bottom: 2px;
+  width: 40px;
+  height: 40px;
   border-color: rgba(245, 158, 11, 0.45);
 }
 
@@ -2384,11 +2433,17 @@ body.touch-mode .go-actions .secondary-btn {
     height: 42px;
   }
 
+  body.touch-mode .mob-btn-fire-left {
+    bottom: max(138px, calc(env(safe-area-inset-bottom) + 134px));
+    transform-origin: bottom left;
+    transform: scale(0.88);
+  }
+
   body.touch-mode .mob-action-cluster {
-    width: 158px;
-    height: 158px;
+    width: 196px;
+    height: 210px;
     transform-origin: bottom right;
-    transform: scale(0.9);
+    transform: scale(0.86);
   }
 
   body.touch-mode .hud-weapons {

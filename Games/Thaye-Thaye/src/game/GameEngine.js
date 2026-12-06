@@ -64,8 +64,8 @@ export class GameEngine {
     this.clock = new THREE.Clock();
     this.menuTime = 0;
     this.menuStage = "home"; // home | play | arsenal | settings | controls
-    this.menuCamPos = new THREE.Vector3(-0.75, 3.36, 4.95);
-    this.menuLookAt = new THREE.Vector3(-0.65, 3.22, 1.45);
+    this.menuCamPos = new THREE.Vector3(-0.75, 3.96, 4.95);
+    this.menuLookAt = new THREE.Vector3(-0.65, 3.82, 1.45);
     this.previewChar = null;
     this.previewAnimator = null;
 
@@ -134,7 +134,7 @@ export class GameEngine {
       visor: 0x1ee8ff,
     });
     this.previewAnimator = new ProceduralAnimator(this.previewChar);
-    this.previewChar.root.position.set(0.0, 2.4, 1.45);
+    this.previewChar.root.position.set(0.0, 3.0, 1.45);
     this.scene.add(this.previewChar.root);
     this.weaponSystem.attachToCharacterHand(this.previewChar, this.previewWeapon);
     this.previewAnimator.update(0.016, 0, true, 0, this.previewWeapon);
@@ -603,6 +603,7 @@ export class GameEngine {
     const lookZone = document.getElementById("mob-look-zone");
 
     const btnFire = document.getElementById("btn-mob-fire");
+    const btnFireLeft = document.getElementById("btn-mob-fire-left");
     const btnAds = document.getElementById("btn-mob-ads");
     const btnJump = document.getElementById("btn-mob-jump");
     const btnCrouch = document.getElementById("btn-mob-crouch");
@@ -624,6 +625,7 @@ export class GameEngine {
     let fireTouchId = null;
     let fireLastX = 0;
     let fireLastY = 0;
+    let fireLeftTouchId = null;
 
     const resetJoystickVisuals = () => {
       joyTouchId = null;
@@ -644,8 +646,10 @@ export class GameEngine {
       resetJoystickVisuals();
       lookTouchId = null;
       fireTouchId = null;
+      fireLeftTouchId = null;
       this.touchLooking = false;
       btnFire?.classList.remove("active");
+      btnFireLeft?.classList.remove("active");
       btnAds?.classList.remove("active");
       btnCrouch?.classList.remove("active");
       btnScore?.classList.remove("active");
@@ -855,13 +859,62 @@ export class GameEngine {
           }
         }
         if (fireTouchId === null) {
-          this.mouseDown = false;
+          this.mouseDown = fireLeftTouchId !== null;
           this.touchLooking = lookTouchId !== null;
           btnFire.classList.remove("active");
         }
       };
       btnFire.addEventListener("touchend", endFire, { passive: false });
       btnFire.addEventListener("touchcancel", endFire, { passive: false });
+    }
+
+    // Secondary Left-Side Fire Button (PUBG/BGMI fixed fire: no drag look so right thumb aims freely)
+    if (btnFireLeft) {
+      btnFireLeft.addEventListener(
+        "touchstart",
+        (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (this.state !== "playing" || this.paused || this.mpMenuOpen) return;
+          this.sound.init();
+          const t = e.changedTouches[0];
+          if (t && fireLeftTouchId === null) {
+            fireLeftTouchId = t.identifier;
+          }
+          this.mouseDown = true;
+          btnFireLeft.classList.add("active");
+          this._tryPlayerFire(true);
+        },
+        { passive: false }
+      );
+
+      btnFireLeft.addEventListener(
+        "touchmove",
+        (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        },
+        { passive: false }
+      );
+
+      const endFireLeft = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (fireLeftTouchId !== null) {
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            if (e.changedTouches[i].identifier === fireLeftTouchId) {
+              fireLeftTouchId = null;
+              break;
+            }
+          }
+        }
+        if (fireLeftTouchId === null) {
+          this.mouseDown = fireTouchId !== null;
+          btnFireLeft.classList.remove("active");
+        }
+      };
+      btnFireLeft.addEventListener("touchend", endFireLeft, { passive: false });
+      btnFireLeft.addEventListener("touchcancel", endFireLeft, { passive: false });
     }
 
     const bindTouchAction = (el, fn) => {
@@ -891,7 +944,12 @@ export class GameEngine {
 
     bindTouchAction(btnAds, () => {
       if (this.state !== "playing" || this.paused || this.mpMenuOpen || !this.player?.alive) return;
-      if (this.player.activeWeapon === "knife" || this.player.activeWeapon === "grenade") {
+      if (
+        this.player.activeWeapon === "knife" ||
+        this.player.activeWeapon === "grenade" ||
+        !this.player.hasLeftArm() ||
+        !this.player.hasRightArm()
+      ) {
         this.adsDown = false;
         return;
       }
@@ -1059,7 +1117,7 @@ export class GameEngine {
       }
       this.weaponSystem.setActiveViewmodel(
         this.player.activeWeapon,
-        !this.thirdPerson && this.player.hasRightArm()
+        !this.thirdPerson && this.player.canAttack()
       );
     }
   }
@@ -1067,7 +1125,7 @@ export class GameEngine {
   _switchPlayerWeapon(wId) {
     if (this.player.switchWeapon(wId)) {
       this.sound.stopReload();
-      this.weaponSystem.setActiveViewmodel(wId, !this.thirdPerson && this.player.hasRightArm());
+      this.weaponSystem.setActiveViewmodel(wId, !this.thirdPerson && this.player.canAttack());
       this.weaponSystem.triggerSwitch();
       this.sound.playSwitch();
     }
@@ -1123,7 +1181,7 @@ export class GameEngine {
 
   _tryPlayerFire(isClick) {
     const p = this.player;
-    if (!p || !p.alive || !p.hasRightArm() || p.isReloading || p.fireCooldown > 0) return;
+    if (!p || !p.alive || !p.canAttack() || p.isReloading || p.fireCooldown > 0) return;
     const st = WEAPON_STATS[p.activeWeapon];
     const am = p.ammo[p.activeWeapon];
     if (am.mag <= 0) {
@@ -1358,7 +1416,7 @@ export class GameEngine {
     this.ragdolls.spawnSeveredLimb(victim.charInst, zone, limbPos, launchVel);
     this.sound.playGore(shooter?.isPlayer || victim.isPlayer ? 1.0 : 0.55);
 
-    // If shooting arm was severed, disarm them & drop their gun on the floor
+    // If shooting arm was severed, drop right-hand weapon and fall back to left-hand knife if left arm is intact
     if (zone === "rightArm") {
       if (victim.charInst.weaponMount) {
         while (victim.charInst.weaponMount.children.length > 0) {
@@ -1368,15 +1426,47 @@ export class GameEngine {
       const dropped = this.weaponSystem.createThirdPersonModel(victim.activeWeapon);
       this.ragdolls.spawnDroppedWeapon(dropped, limbPos, victim.vel, launchVel);
 
-      if (victim.isPlayer) {
-        victim.isReloading = false;
-        victim.reloadTimer = 0;
-        this.sound.stopReload();
-        this.adsDown = false;
-        this.weaponSystem.setActiveViewmodel(victim.activeWeapon, false);
+      victim.isReloading = false;
+      victim.reloadTimer = 0;
+
+      if (victim.hasLeftArm()) {
+        victim.activeWeapon = "knife";
+        victim.fireCooldown = Math.max(victim.fireCooldown, 0.22);
+        this.weaponSystem.attachToCharacterHand(victim.charInst, "knife", "left");
+        if (victim.isPlayer) {
+          this.sound.stopReload();
+          this.adsDown = false;
+          this.weaponSystem.setActiveViewmodel("knife", !this.thirdPerson);
+          this.weaponSystem.triggerSwitch();
+        }
+      } else {
+        if (victim.charInst.leftWeaponMount) {
+          while (victim.charInst.leftWeaponMount.children.length > 0) {
+            victim.charInst.leftWeaponMount.remove(victim.charInst.leftWeaponMount.children[0]);
+          }
+        }
+        if (victim.isPlayer) {
+          this.sound.stopReload();
+          this.adsDown = false;
+          this.weaponSystem.setActiveViewmodel(victim.activeWeapon, false);
+        }
       }
-    } else if (zone === "leftArm" && victim.isPlayer) {
-      this.adsDown = false;
+    } else if (zone === "leftArm") {
+      if (victim.isPlayer) {
+        this.adsDown = false;
+      }
+      if (!victim.hasRightArm()) {
+        if (victim.charInst.leftWeaponMount) {
+          while (victim.charInst.leftWeaponMount.children.length > 0) {
+            victim.charInst.leftWeaponMount.remove(victim.charInst.leftWeaponMount.children[0]);
+          }
+        }
+        const droppedKnife = this.weaponSystem.createThirdPersonModel("knife");
+        this.ragdolls.spawnDroppedWeapon(droppedKnife, limbPos, victim.vel, launchVel);
+        if (victim.isPlayer) {
+          this.weaponSystem.setActiveViewmodel(victim.activeWeapon, false);
+        }
+      }
     }
 
     const partNames = {
@@ -1390,9 +1480,13 @@ export class GameEngine {
       this.camShake = Math.min(0.12, this.camShake + 0.085);
       const effectTag =
         zone === "rightArm"
-          ? " • DISARMED!"
+          ? victim.hasLeftArm()
+            ? " • LEFT-HAND KNIFE ONLY!"
+            : " • DISARMED!"
           : zone === "leftArm"
-            ? " • UNSTEADY AIM!"
+            ? !victim.hasRightArm()
+              ? " • DISARMED!"
+              : " • UNSTEADY AIM!"
             : victim.hasBothLegsSevered()
               ? " • IMMOBILIZED!"
               : " • CRIPPLED!";
@@ -1456,7 +1550,8 @@ export class GameEngine {
       const tpsShakeMult = this.thirdPerson ? 1.45 : 1.0;
       this.weaponSystem.triggerFireFX(
         shooter.activeWeapon,
-        this.thirdPerson ? shooter.charInst : null
+        this.thirdPerson ? shooter.charInst : null,
+        shooter.isLeftHandKnifeOnly()
       );
       this.camRecoilPitch += st.recoilPitch * (isADS ? 0.68 : 1.0) * crouchFactor * oneHandPitch * tpsPitchBoost;
       this.camRecoilYaw += (Math.random() - 0.5) * st.recoilYaw * crouchFactor * oneHandYaw * tpsYawBoost;
@@ -1810,7 +1905,7 @@ export class GameEngine {
       // Subtle, weighty lethal bullet pushback onto ragdoll + drop held weapon (if still holding it)
       const impulse = hitInfo.dir.clone().multiplyScalar(weaponStats.impulse);
       impulse.y += weaponStats.id === "shotgun" ? 1.8 : 0.85;
-      const droppedWeapon = victim.hasRightArm() ? this.weaponSystem.createThirdPersonModel(victim.activeWeapon) : null;
+      const droppedWeapon = victim.canAttack() ? this.weaponSystem.createThirdPersonModel(victim.activeWeapon) : null;
       this.ragdolls.spawnRagdoll(victim.charInst, impulse, hitInfo.zone, victim.vel, droppedWeapon);
       victim.charInst = null; // Owned by ragdoll until cleanup!
     }
@@ -2053,7 +2148,7 @@ export class GameEngine {
     p.vel.y -= 20.5 * dt;
 
     const preFallVy = p.vel.y;
-    const moveRes = this.arena.moveCharacter(p.pos, p.vel, p.radius, p.height, dt);
+    const moveRes = this.arena.moveCharacter(p.pos, p.vel, p.radius, p.height, dt, p.grounded);
     p.grounded = moveRes.grounded;
     p.onSteel = moveRes.onSteel;
 
@@ -2077,7 +2172,7 @@ export class GameEngine {
     }
 
     // Continuous auto-fire & keep weapon pointed forward while shooting on the run
-    if (!blockInput && this.mouseDown && (this.pointerLocked || this.isTouchMode) && p.hasRightArm()) {
+    if (!blockInput && this.mouseDown && (this.pointerLocked || this.isTouchMode) && p.canAttack()) {
       if (!p.isReloading && p.ammo[p.activeWeapon]?.mag > 0) {
         this.weaponSystem.fireHoldTimer = Math.max(this.weaponSystem.fireHoldTimer, 0.22);
       }
@@ -2175,7 +2270,7 @@ export class GameEngine {
       p.charInst.root.visible = this.thirdPerson;
       p.updateAnimation(dt);
     }
-    this.weaponSystem.setActiveViewmodel(p.activeWeapon, !this.thirdPerson && p.hasRightArm());
+    this.weaponSystem.setActiveViewmodel(p.activeWeapon, !this.thirdPerson && p.canAttack());
 
     const st = WEAPON_STATS[p.activeWeapon];
     const reloadProg = p.isReloading && st.reloadTime > 0 ? 1 - p.reloadTimer / st.reloadTime : 0;
@@ -2187,7 +2282,8 @@ export class GameEngine {
       wantSprint,
       effectiveAds,
       p.isReloading,
-      reloadProg
+      reloadProg,
+      p.isLeftHandKnifeOnly()
     );
   }
 
@@ -2216,7 +2312,7 @@ export class GameEngine {
 
       const intent = bc.update(dt, this.combatants);
       b.vel.y -= 20.5 * dt;
-      const res = this.arena.moveCharacter(b.pos, b.vel, b.radius, b.height, dt);
+      const res = this.arena.moveCharacter(b.pos, b.vel, b.radius, b.height, dt, b.grounded);
       b.grounded = res.grounded;
 
       this._checkPickups(b);
@@ -2489,9 +2585,8 @@ export class GameEngine {
       }
 
       if (msg.type === "c_fire") {
-        if (!sender.alive || !sender.hasRightArm()) return;
         const st = WEAPON_STATS[msg.weapon];
-        if (!st || st.id === "grenade") return;
+        if (!sender.alive || !st || st.id === "grenade" || !sender.canUseWeapon(st.id)) return;
         if (sender.activeWeapon !== st.id) sender.switchWeapon(st.id);
         if (sender.spawnProtectTimer > 0) sender.spawnProtectTimer = 0;
 
@@ -2602,7 +2697,7 @@ export class GameEngine {
         const shooter = this.combatantById.get(msg.shooterId);
         const st = WEAPON_STATS[msg.weapon];
         if (!shooter || !st || shooter.isPlayer) return;
-        if (shooter.activeWeapon !== st.id && shooter.alive && shooter.hasRightArm()) {
+        if (shooter.activeWeapon !== st.id && shooter.alive && shooter.canUseWeapon(st.id)) {
           shooter.switchWeapon(st.id);
         }
         this._applyRemoteFireFX(shooter, st, msg.muzzle, msg.dir, msg.tracers);
@@ -2749,7 +2844,7 @@ export class GameEngine {
           }
           const impulse = hitDir.clone().multiplyScalar(st.impulse);
           impulse.y += st.id === "shotgun" ? 1.8 : 0.85;
-          const droppedWeapon = victim.hasRightArm() ? this.weaponSystem.createThirdPersonModel(victim.activeWeapon) : null;
+          const droppedWeapon = victim.canAttack() ? this.weaponSystem.createThirdPersonModel(victim.activeWeapon) : null;
           this.ragdolls.spawnRagdoll(victim.charInst, impulse, msg.zone, victim.vel, droppedWeapon);
           victim.charInst = null;
         }
@@ -2895,10 +2990,10 @@ export class GameEngine {
       const isArsenal = this.menuStage === "arsenal";
       const swayX = Math.sin(this.menuTime * 0.42) * (isArsenal ? 0.08 : 0.14);
       const targetPos = isArsenal
-        ? new THREE.Vector3(-0.42 + swayX, 3.55, 3.65)
+        ? new THREE.Vector3(-0.42 + swayX, 4.15, 3.65)
         : this.menuStage === "home"
-          ? new THREE.Vector3(-0.75 + swayX, 3.36, 4.95)
-          : new THREE.Vector3(-0.82 + swayX, 3.38, 4.65);
+          ? new THREE.Vector3(-0.75 + swayX, 3.96, 4.95)
+          : new THREE.Vector3(-0.82 + swayX, 3.98, 4.65);
       const lookX = this.isTouchMode
         ? isArsenal
           ? -0.58
@@ -2909,8 +3004,8 @@ export class GameEngine {
           ? -0.30
           : -0.62;
       const targetLook = isArsenal
-        ? new THREE.Vector3(lookX, 3.40, 1.45)
-        : new THREE.Vector3(lookX, 3.22, 1.45);
+        ? new THREE.Vector3(lookX, 4.00, 1.45)
+        : new THREE.Vector3(lookX, 3.82, 1.45);
       const targetFov = isArsenal ? 48 : 54;
 
       this.menuCamPos.lerp(targetPos, Math.min(1, dt * 5));

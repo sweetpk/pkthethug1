@@ -78,7 +78,7 @@ export class ProceduralAnimator {
       palmL: distBetween("mixamorigLeftHand", "mixamorigLeftHandIndex1", 0.044),
     };
 
-    // Seat weaponMount directly inside the cupped Right Palm instead of the wrist seam
+    // Seat weaponMount directly inside the cupped Right Palm & leftWeaponMount inside Left Palm
     if (this.char.weaponMount && this.localAxes["mixamorigRightHand"]) {
       const axRH = this.localAxes["mixamorigRightHand"];
       const ws = this.char.handWorldScale?.x || 1;
@@ -88,6 +88,16 @@ export class ProceduralAnimator {
         .multiplyScalar(0.046 * invS)
         .addScaledVector(axRH.up, -0.020 * invS);
       this.char.weaponMount.position.copy(palmOffset);
+    }
+    if (this.char.leftWeaponMount && this.localAxes["mixamorigLeftHand"]) {
+      const axLH = this.localAxes["mixamorigLeftHand"];
+      const wsL = this.char.leftHandWorldScale?.x || 1;
+      const invSL = wsL > 1e-5 ? 1.0 / wsL : 1.0;
+      const leftPalmOffset = axLH.right
+        .clone()
+        .multiplyScalar(-0.046 * invSL)
+        .addScaledVector(axLH.up, -0.020 * invSL);
+      this.char.leftWeaponMount.position.copy(leftPalmOffset);
     }
   }
 
@@ -626,7 +636,26 @@ export class ProceduralAnimator {
     let leftPalmDir;
 
     const hasRightArm = !sev?.has("rightArm");
-    if (twoHanded && hasRightArm && mount && reloadDip < 0.15) {
+    const hasLeftArm = !sev?.has("leftArm");
+    const leftKnifeMode = !hasRightArm && hasLeftArm && weaponType === "knife";
+
+    if (leftKnifeMode) {
+      let lSlashArc = 0;
+      let lSlashWind = 0;
+      if (this.slashTimer > 0) {
+        const p = 1 - this.slashTimer / 0.34;
+        if (p < 0.25) lSlashWind = p / 0.25;
+        else lSlashArc = Math.sin(((p - 0.25) / 0.75) * Math.PI);
+      }
+      const leftPalmOffset = new THREE.Vector3(
+        -0.22 - lSlashWind * 0.10 + lSlashArc * 0.22,
+        -0.14 + lSlashWind * 0.08 - lSlashArc * 0.04,
+        -0.31 + lSlashWind * 0.08 - lSlashArc * 0.14
+      ).applyQuaternion(qAim);
+      leftPalmTarget = shoulderMidRoot.clone().add(leftPalmOffset);
+      leftFingersDir = new THREE.Vector3(0.28 + lSlashArc * 0.5, -0.25, -0.92).normalize();
+      leftPalmDir = new THREE.Vector3(0.92, -0.22, 0.32).normalize();
+    } else if (twoHanded && hasRightArm && mount && reloadDip < 0.15) {
       this.char.root.updateMatrixWorld(true);
       const ws = this.char.handWorldScale?.x || 1;
       const invS = ws > 1e-5 ? 1.0 / ws : 1.0;
@@ -681,6 +710,29 @@ export class ProceduralAnimator {
       qRoot
     );
     this._orientHandBasis("mixamorigLeftHand", true, leftFingersDir, leftPalmDir, qRoot);
-    this._curlFingers("Left", twoHanded && reloadDip < 0.15 ? 0.78 : 0.95, 0.45);
+    this._curlFingers("Left", leftKnifeMode ? 0.92 : twoHanded && reloadDip < 0.15 ? 0.78 : 0.95, leftKnifeMode ? 0.55 : 0.45);
+
+    const leftMount = this.char.leftWeaponMount;
+    if (leftKnifeMode && leftMount && leftMount.parent) {
+      this.char.root.updateMatrixWorld(true);
+      const qParentL = new THREE.Quaternion();
+      leftMount.parent.getWorldQuaternion(qParentL);
+
+      let lSlashArc = 0;
+      let lSlashWind = 0;
+      if (this.slashTimer > 0) {
+        const p = 1 - this.slashTimer / 0.34;
+        if (p < 0.25) lSlashWind = p / 0.25;
+        else lSlashArc = Math.sin(((p - 0.25) / 0.75) * Math.PI);
+      }
+      const leftAimEuler = new THREE.Euler(
+        aimPitch - lSlashArc * 0.85 + lSlashWind * 0.35,
+        -lSlashArc * 1.1 + lSlashWind * 0.4,
+        0,
+        "YXZ"
+      );
+      const qTargetWorldL = qRoot.clone().multiply(new THREE.Quaternion().setFromEuler(leftAimEuler));
+      leftMount.quaternion.copy(qParentL.invert().multiply(qTargetWorldL));
+    }
   }
 }

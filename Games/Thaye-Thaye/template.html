@@ -113,12 +113,20 @@
 
       <!-- Mobile Touch Controls Layer (Strictly hidden on desktop; active only in body.touch-mode) -->
       <div id="mobile-touch-layer" class="mobile-touch-layer" aria-label="Touch Combat Controls">
-        <!-- Top-Left Utility Pills -->
+        <!-- Top-Right Utility Pills (PUBG/BGMI Style) -->
         <div class="mob-util-bar">
-          <button type="button" id="btn-mob-pause" class="mob-util-btn" aria-label="Pause Match">❚❚</button>
           <button type="button" id="btn-mob-score" class="mob-util-btn" aria-label="Toggle Scoreboard">SCORE</button>
-          <button type="button" id="btn-mob-cam" class="mob-util-btn" aria-label="Toggle Camera View">1P</button>
+          <button type="button" id="btn-mob-pause" class="mob-util-btn" aria-label="Pause Match">❚❚</button>
         </div>
+
+        <!-- Lower-Left Camera Toggle (1P / 3P beside Joystick, PUBG/BGMI FPP/TPP position) -->
+        <button type="button" id="btn-mob-cam" class="mob-util-btn mob-cam-btn" aria-label="Toggle Camera View">1P</button>
+
+        <!-- Secondary Left-Side Fire Button above Joystick (PUBG/BGMI Dual-Fire) -->
+        <button type="button" id="btn-mob-fire-left" class="mob-btn mob-btn-fire mob-btn-fire-left" aria-label="Left Fire Weapon">
+          <span class="mob-fire-reticle"></span>
+          <span class="mob-btn-lbl">FIRE</span>
+        </button>
 
         <!-- Left Half: Virtual Movement Thumbstick (with outer-rim Auto-Sprint) -->
         <div id="mob-joy-zone" class="mob-joy-zone">
@@ -443,12 +451,12 @@
             <div class="controls-grid mobile-controls-grid" id="mobile-controls-grid">
               <div class="ctrl-row"><kbd>LEFT STICK</kbd><span>Move + Outer-Rim Auto-Sprint</span></div>
               <div class="ctrl-row"><kbd>RIGHT DRAG</kbd><span>360° Free Look &amp; Aim</span></div>
-              <div class="ctrl-row"><kbd>FIRE BTN</kbd><span>Hold &amp; Drag to Shoot + Track</span></div>
-              <div class="ctrl-row"><kbd>ADS BTN</kbd><span>Toggle Aim Down Sights</span></div>
-              <div class="ctrl-row"><kbd>JUMP / CROUCH</kbd><span>Vault Ledges / Toggle Crouch</span></div>
-              <div class="ctrl-row"><kbd>FRAG / RELOAD</kbd><span>Quick Grenade / Reload Mag</span></div>
-              <div class="ctrl-row"><kbd>SLOTS 1 - 5</kbd><span>Tap Weapon Cards to Switch</span></div>
-              <div class="ctrl-row"><kbd>1P/3P • SCORE</kbd><span>Top-Left Camera &amp; Standings</span></div>
+              <div class="ctrl-row"><kbd>DUAL FIRE</kbd><span>Right (Drag Aim) + Left (Fixed)</span></div>
+              <div class="ctrl-row"><kbd>ADS / SCOPE</kbd><span>Right-Edge Aim Down Sights</span></div>
+              <div class="ctrl-row"><kbd>JUMP / CROUCH</kbd><span>Right-Edge Vault / Toggle Crouch</span></div>
+              <div class="ctrl-row"><kbd>FRAG / RELOAD</kbd><span>Bottom-Right Grenade / Reload</span></div>
+              <div class="ctrl-row"><kbd>SLOTS 1 - 5</kbd><span>Bottom-Center Weapon Strip</span></div>
+              <div class="ctrl-row"><kbd>1P/3P • SCORE</kbd><span>Lower-Left Cam • Top-Right Menu</span></div>
             </div>
           </div>
         </section>

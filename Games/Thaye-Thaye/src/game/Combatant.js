@@ -182,13 +182,17 @@ export class Combatant {
   }
 
   switchWeapon(weaponId) {
-    if (!WEAPON_STATS[weaponId] || weaponId === this.activeWeapon) return false;
+    if (!this.canUseWeapon(weaponId) || weaponId === this.activeWeapon) return false;
     this.activeWeapon = weaponId;
     this.isReloading = false;
     this.reloadTimer = 0;
     this.fireCooldown = Math.max(this.fireCooldown, 0.18);
-    if (this.charInst && this.hasRightArm()) {
-      this.weaponSystem.attachToCharacterHand(this.charInst, weaponId);
+    if (this.charInst) {
+      if (this.hasRightArm()) {
+        this.weaponSystem.attachToCharacterHand(this.charInst, weaponId, "right");
+      } else if (this.hasLeftArm() && weaponId === "knife") {
+        this.weaponSystem.attachToCharacterHand(this.charInst, "knife", "left");
+      }
     }
     return true;
   }
@@ -289,7 +293,7 @@ export class Combatant {
     if (typeof snap.gibs === "number") this.gibs = snap.gibs;
     if (typeof snap.sp === "number") this.spawnProtectTimer = snap.sp;
 
-    if (snap.weapon && snap.weapon !== this.activeWeapon && this.alive && this.hasRightArm()) {
+    if (snap.weapon && snap.weapon !== this.activeWeapon && this.alive && this.canUseWeapon(snap.weapon)) {
       this.switchWeapon(snap.weapon);
     }
   }
@@ -436,6 +440,24 @@ export class Combatant {
 
   hasRightArm() {
     return !this.charInst?.severedZones.has("rightArm");
+  }
+
+  hasBothArmsSevered() {
+    return !this.hasRightArm() && !this.hasLeftArm();
+  }
+
+  isLeftHandKnifeOnly() {
+    return !this.hasRightArm() && this.hasLeftArm();
+  }
+
+  canUseWeapon(weaponId) {
+    if (!WEAPON_STATS[weaponId]) return false;
+    if (this.hasRightArm()) return true;
+    return this.hasLeftArm() && weaponId === "knife";
+  }
+
+  canAttack() {
+    return this.canUseWeapon(this.activeWeapon);
   }
 
   recordLimbDamage(zone, dmg) {

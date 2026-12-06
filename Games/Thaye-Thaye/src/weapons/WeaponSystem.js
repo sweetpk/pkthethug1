@@ -252,15 +252,27 @@ export class WeaponSystem {
     return clone;
   }
 
-  attachToCharacterHand(charInst, weaponId) {
-    const mount = charInst.weaponMount;
+  attachToCharacterHand(charInst, weaponId, hand = "right") {
+    if (charInst.weaponMount) {
+      while (charInst.weaponMount.children.length > 0) {
+        charInst.weaponMount.remove(charInst.weaponMount.children[0]);
+      }
+    }
+    if (charInst.leftWeaponMount) {
+      while (charInst.leftWeaponMount.children.length > 0) {
+        charInst.leftWeaponMount.remove(charInst.leftWeaponMount.children[0]);
+      }
+    }
+    if (!weaponId) return;
+
+    const useLeft = hand === "left";
+    const mount = useLeft ? charInst.leftWeaponMount : charInst.weaponMount;
     if (!mount) return;
-    while (mount.children.length > 0) mount.remove(mount.children[0]);
 
     const mesh = this.createThirdPersonModel(weaponId);
     // Compensate for FBX bone scale so weapon stays true 1:1 meter size
     // Orientation is kept aligned straight forward along character aim by ProceduralAnimator
-    const ws = charInst.handWorldScale || new THREE.Vector3(1, 1, 1);
+    const ws = (useLeft ? charInst.leftHandWorldScale : charInst.handWorldScale) || new THREE.Vector3(1, 1, 1);
     const invS = ws.x > 1e-5 ? 1.0 / ws.x : 1.0;
     mesh.scale.setScalar(invS);
     mount.add(mesh);
@@ -283,13 +295,16 @@ export class WeaponSystem {
     this.swayY = THREE.MathUtils.clamp(this.swayY + dy * 0.00018, -0.025, 0.025);
   }
 
-  triggerFireFX(weaponId, thirdPersonChar = null) {
+  triggerFireFX(weaponId, thirdPersonChar = null, leftHanded = false) {
     this.fireHoldTimer = 0.36;
     if (weaponId === "knife") {
       this.slashAnim = 1.0;
       if (!thirdPersonChar && this.slashArcMesh) {
+        this.slashLeftHanded = !!leftHanded;
         this.slashArcMesh.visible = true;
-        this.slashArcMesh.rotation.set(0.35, -0.25, -0.45);
+        this.slashArcMesh.position.x = leftHanded ? -0.02 : 0.02;
+        this.slashArcMesh.rotation.set(0.35, leftHanded ? 0.25 : -0.25, leftHanded ? 0.45 : -0.45);
+        this.slashArcMesh.scale.set(leftHanded ? -0.85 : 0.85, 0.85, 1);
         this.slashArcMat.opacity = 0.85;
       }
       return;
@@ -383,7 +398,7 @@ export class WeaponSystem {
     this.tpsMuzzleLight.intensity = weaponId === "shotgun" ? 9.5 : weaponId === "revolver" ? 7.5 : 5.5;
   }
 
-  updateViewmodel(dt, weaponId, moveSpeed, grounded, isSprinting, isADS, isReloading, reloadProg) {
+  updateViewmodel(dt, weaponId, moveSpeed, grounded, isSprinting, isADS, isReloading, reloadProg, leftHanded = false) {
     this.swayX = THREE.MathUtils.lerp(this.swayX, 0, Math.min(1, dt * 12));
     this.swayY = THREE.MathUtils.lerp(this.swayY, 0, Math.min(1, dt * 12));
     this.recoilZ = THREE.MathUtils.lerp(this.recoilZ, 0, Math.min(1, dt * 16));
@@ -429,10 +444,13 @@ export class WeaponSystem {
       Math.abs(Math.sin(this.bobPhase)) * 0.012 * bobAmp +
       Math.sin(this.bobPhase) * (0.0022 * (1 - this.adsAlpha * 0.8));
 
+    const isLeftKnife = !!leftHanded && weaponId === "knife";
+    const sideSign = isLeftKnife ? -1 : 1;
+
     // Base hip & ADS offsets per weapon
     let hipPos, adsPos;
     if (weaponId === "knife") {
-      hipPos = new THREE.Vector3(0.24, -0.22, -0.34);
+      hipPos = new THREE.Vector3(0.24 * sideSign, -0.22, -0.34);
       adsPos = hipPos;
     } else if (weaponId === "grenade") {
       hipPos = new THREE.Vector3(0.22, -0.20, -0.34);
@@ -457,20 +475,22 @@ export class WeaponSystem {
     vm.rotation.set(this.recoilPitch, 0, 0);
 
     if (weaponId === "knife") {
-      vm.rotation.set(0.32, -0.35, 0.25);
+      vm.rotation.set(0.32, -0.35 * sideSign, 0.25 * sideSign);
       if (this.slashAnim > 0) {
         const p = 1 - this.slashAnim; // 0 -> 1
         const swing = Math.sin(p * Math.PI);
-        vm.position.x -= swing * 0.34 - (p < 0.2 ? 0.06 : 0);
+        vm.position.x -= (swing * 0.34 - (p < 0.2 ? 0.06 : 0)) * sideSign;
         vm.position.y -= swing * 0.08;
         vm.position.z -= swing * 0.22;
-        vm.rotation.z += swing * 1.65;
-        vm.rotation.y += swing * 1.15;
+        vm.rotation.z += swing * 1.65 * sideSign;
+        vm.rotation.y += swing * 1.15 * sideSign;
         vm.rotation.x -= swing * 0.85;
 
         if (this.slashArcMesh) {
-          this.slashArcMesh.rotation.z = -0.8 + p * 2.2;
-          this.slashArcMesh.scale.setScalar(0.85 + p * 0.45);
+          const arcSign = this.slashLeftHanded ? -1 : 1;
+          const arcScale = 0.85 + p * 0.45;
+          this.slashArcMesh.rotation.z = (-0.8 + p * 2.2) * arcSign;
+          this.slashArcMesh.scale.set(arcSign * arcScale, arcScale, 1);
           this.slashArcMat.opacity = Math.max(0, (1 - p) * 0.85);
         }
       } else if (this.slashArcMesh) {
@@ -493,9 +513,9 @@ export class WeaponSystem {
     }
 
     if (this.sprintTilt > 0.005) {
-      vm.rotation.y += 0.42 * this.sprintTilt;
+      vm.rotation.y += 0.42 * this.sprintTilt * sideSign;
       vm.rotation.x -= 0.18 * this.sprintTilt;
-      vm.position.x += 0.03 * this.sprintTilt;
+      vm.position.x += 0.03 * this.sprintTilt * sideSign;
     }
   }
 
