@@ -3,6 +3,82 @@ import * as THREE from "three";
 const damp = (cur, target, lambda, dt) =>
   THREE.MathUtils.lerp(cur, target, 1 - Math.exp(-lambda * dt));
 
+const _xAxis = new THREE.Vector3(1, 0, 0);
+
+// Scratch temporaries isolated per method so caller/callee never alias
+const _qRot = new THREE.Quaternion();
+
+const _pB = new THREE.Vector3();
+const _pC = new THREE.Vector3();
+const _curDir = new THREE.Vector3();
+const _tDirW = new THREE.Vector3();
+const _qParent = new THREE.Quaternion();
+const _qParentInv = new THREE.Quaternion();
+const _qDelta = new THREE.Quaternion();
+
+const _ikPS = new THREE.Vector3();
+const _ikT = new THREE.Vector3();
+const _ikToTarget = new THREE.Vector3();
+const _ikClampedT = new THREE.Vector3();
+const _ikPoleW = new THREE.Vector3();
+const _ikBend = new THREE.Vector3();
+const _ikElbowW = new THREE.Vector3();
+const _ikUpperDir = new THREE.Vector3();
+const _ikForeDir = new THREE.Vector3();
+const _ikQRootInv = new THREE.Quaternion();
+
+const _ohQHandW = new THREE.Quaternion();
+const _ohFingerL = new THREE.Vector3();
+const _ohPalmL = new THREE.Vector3();
+const _ohCurFingerW = new THREE.Vector3();
+const _ohTargetFingerW = new THREE.Vector3();
+const _ohTargetFingerParent = new THREE.Vector3();
+const _ohQParent = new THREE.Quaternion();
+const _ohQParentInv = new THREE.Quaternion();
+const _ohAlign = new THREE.Quaternion();
+const _ohCurPalmW = new THREE.Vector3();
+const _ohTargetPalmW = new THREE.Vector3();
+const _ohCross = new THREE.Vector3();
+const _ohQTwist = new THREE.Quaternion();
+
+const _uQRoot = new THREE.Quaternion();
+const _uQRootInv = new THREE.Quaternion();
+const _uWp = new THREE.Vector3();
+const _uRShRoot = new THREE.Vector3();
+const _uLShRoot = new THREE.Vector3();
+const _uShoulderMid = new THREE.Vector3();
+const _uQAim = new THREE.Quaternion();
+const _uRightPalmOff = new THREE.Vector3();
+const _uRightFingers = new THREE.Vector3();
+const _uRightPalm = new THREE.Vector3();
+const _uRightPole = new THREE.Vector3(0.82, -0.58, 0.22);
+const _uRightPalmTarget = new THREE.Vector3();
+const _uRightWristTarget = new THREE.Vector3();
+const _uMountQParent = new THREE.Quaternion();
+const _uAimEuler = new THREE.Euler(0, 0, 0, "YXZ");
+const _uQAimLocal = new THREE.Quaternion();
+const _uQTargetWorld = new THREE.Quaternion();
+const _uLeftPole = new THREE.Vector3(-0.78, -0.60, 0.20);
+const _uLeftPalmOff = new THREE.Vector3();
+const _uLeftPalmTarget = new THREE.Vector3();
+const _uLeftFingers = new THREE.Vector3();
+const _uLeftPalm = new THREE.Vector3();
+const _uLocalGrip = new THREE.Vector3();
+const _uGripWorld = new THREE.Vector3();
+const _uLeftWristTarget = new THREE.Vector3();
+const _uLeftMountQParent = new THREE.Quaternion();
+const _uLeftAimEuler = new THREE.Euler(0, 0, 0, "YXZ");
+const _uLeftQTargetWorld = new THREE.Quaternion();
+
+function updateNodeWorld(node) {
+  node.updateMatrix();
+  if (node.parent) {
+    node.matrixWorld.multiplyMatrices(node.parent.matrixWorld, node.matrix);
+  } else {
+    node.matrixWorld.copy(node.matrix);
+  }
+}
+
 /**
  * High-detail procedural skeletal animator for the 40-bone Blender metarig.
  * Supports directional running/strafing, knee-tuck jumps, landing compression,
@@ -99,6 +175,14 @@ export class ProceduralAnimator {
         .addScaledVector(axLH.up, -0.020 * invSL);
       this.char.leftWeaponMount.position.copy(leftPalmOffset);
     }
+
+    const hips = this.char.bones["mixamorigHips"];
+    this.hipsInvScaleY = 1.0;
+    if (hips?.parent) {
+      const ws = new THREE.Vector3();
+      hips.parent.getWorldScale(ws);
+      this.hipsInvScaleY = ws.y > 1e-5 ? 1.0 / ws.y : 1.0;
+    }
   }
 
   _rotateBone(name, rx = 0, ry = 0, rz = 0) {
@@ -109,13 +193,13 @@ export class ProceduralAnimator {
 
     bone.quaternion.copy(rest.quat);
     if (rx !== 0) {
-      bone.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(axes.right, rx));
+      bone.quaternion.multiply(_qRot.setFromAxisAngle(axes.right, rx));
     }
     if (ry !== 0) {
-      bone.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(axes.up, ry));
+      bone.quaternion.multiply(_qRot.setFromAxisAngle(axes.up, ry));
     }
     if (rz !== 0) {
-      bone.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(axes.fwd, rz));
+      bone.quaternion.multiply(_qRot.setFromAxisAngle(axes.fwd, rz));
     }
   }
 
@@ -123,24 +207,24 @@ export class ProceduralAnimator {
     const b = this.char.bones[bName];
     const c = this.char.bones[cName];
     if (!b || !c || !b.parent) return;
-    this.char.root.updateMatrixWorld(true);
-    const pB = new THREE.Vector3();
-    const pC = new THREE.Vector3();
-    b.getWorldPosition(pB);
-    c.getWorldPosition(pC);
-    const curDir = pC.sub(pB);
-    if (curDir.lengthSq() < 1e-8) return;
-    curDir.normalize();
+    updateNodeWorld(b);
+    updateNodeWorld(c);
+    _pB.setFromMatrixPosition(b.matrixWorld);
+    _pC.setFromMatrixPosition(c.matrixWorld);
+    _curDir.subVectors(_pC, _pB);
+    if (_curDir.lengthSq() < 1e-8) return;
+    _curDir.normalize();
 
-    const targetDirWorld = targetDirRoot.clone().normalize().applyQuaternion(qRoot);
-    const qParent = new THREE.Quaternion();
-    b.parent.getWorldQuaternion(qParent);
-    const qParentInv = qParent.clone().invert();
+    _tDirW.copy(targetDirRoot).normalize().applyQuaternion(qRoot);
+    b.parent.getWorldQuaternion(_qParent);
+    _qParentInv.copy(_qParent).invert();
 
-    const d1 = curDir.applyQuaternion(qParentInv);
-    const d2 = targetDirWorld.applyQuaternion(qParentInv);
-    const delta = new THREE.Quaternion().setFromUnitVectors(d1, d2);
-    b.quaternion.premultiply(delta);
+    _curDir.applyQuaternion(_qParentInv);
+    _tDirW.applyQuaternion(_qParentInv);
+    _qDelta.setFromUnitVectors(_curDir, _tDirW);
+    b.quaternion.premultiply(_qDelta);
+    updateNodeWorld(b);
+    updateNodeWorld(c);
   }
 
   /**
@@ -152,21 +236,19 @@ export class ProceduralAnimator {
     const hand = this.char.bones[handName];
     if (!upper || !fore || !hand) return;
 
-    this.char.root.updateMatrixWorld(true);
     const rootPos = this.char.root.position;
-    const pS = new THREE.Vector3();
-    upper.getWorldPosition(pS);
+    _ikPS.setFromMatrixPosition(upper.matrixWorld);
 
-    const T = wristTargetRoot.clone().applyQuaternion(qRoot).add(rootPos);
-    const toTarget = T.clone().sub(pS);
+    _ikT.copy(wristTargetRoot).applyQuaternion(qRoot).add(rootPos);
+    _ikToTarget.subVectors(_ikT, _ikPS);
     const maxReach = upperLen + foreLen - 0.008;
     const minReach = Math.abs(upperLen - foreLen) + 0.025;
-    const rawDist = toTarget.length();
+    const rawDist = _ikToTarget.length();
     if (rawDist < 1e-6) return;
 
     const d = THREE.MathUtils.clamp(rawDist, minReach, maxReach);
-    const f = toTarget.divideScalar(rawDist);
-    const clampedT = pS.clone().addScaledVector(f, d);
+    const f = _ikToTarget.divideScalar(rawDist);
+    _ikClampedT.copy(_ikPS).addScaledVector(f, d);
 
     const cosA = THREE.MathUtils.clamp(
       (upperLen * upperLen + d * d - foreLen * foreLen) / (2 * upperLen * d),
@@ -175,21 +257,22 @@ export class ProceduralAnimator {
     );
     const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
 
-    const poleWorld = poleDirRoot.clone().normalize().applyQuaternion(qRoot);
-    const bend = poleWorld.sub(f.clone().multiplyScalar(poleWorld.dot(f)));
-    if (bend.lengthSq() < 1e-6) bend.set(0, -1, 0);
-    bend.normalize();
+    _ikPoleW.copy(poleDirRoot).normalize().applyQuaternion(qRoot);
+    _ikBend.copy(_ikPoleW).addScaledVector(f, -_ikPoleW.dot(f));
+    if (_ikBend.lengthSq() < 1e-6) _ikBend.set(0, -1, 0);
+    _ikBend.normalize();
 
-    const elbowWorld = pS
-      .clone()
+    _ikElbowW
+      .copy(_ikPS)
       .addScaledVector(f, upperLen * cosA)
-      .addScaledVector(bend, upperLen * sinA);
+      .addScaledVector(_ikBend, upperLen * sinA);
 
-    const upperDirRoot = elbowWorld.clone().sub(pS).applyQuaternion(qRoot.clone().invert()).normalize();
-    const foreDirRoot = clampedT.clone().sub(elbowWorld).applyQuaternion(qRoot.clone().invert()).normalize();
+    _ikQRootInv.copy(qRoot).invert();
+    _ikUpperDir.subVectors(_ikElbowW, _ikPS).applyQuaternion(_ikQRootInv).normalize();
+    _ikForeDir.subVectors(_ikClampedT, _ikElbowW).applyQuaternion(_ikQRootInv).normalize();
 
-    this._alignBoneDir(upperName, foreName, upperDirRoot, qRoot);
-    this._alignBoneDir(foreName, handName, foreDirRoot, qRoot);
+    this._alignBoneDir(upperName, foreName, _ikUpperDir, qRoot);
+    this._alignBoneDir(foreName, handName, _ikForeDir, qRoot);
   }
 
   /**
@@ -200,40 +283,38 @@ export class ProceduralAnimator {
     const ax = this.localAxes[handName];
     if (!hand || !ax || !hand.parent) return;
 
-    this.char.root.updateMatrixWorld(true);
-    const qHandWorld = new THREE.Quaternion();
-    hand.getWorldQuaternion(qHandWorld);
+    hand.getWorldQuaternion(_ohQHandW);
 
     // Local finger & palm basis vectors from rest T-pose
-    const fingerLocal = ax.right.clone().multiplyScalar(isLeft ? -1 : 1).normalize();
-    const palmLocal = ax.up.clone().negate().normalize();
+    _ohFingerL.copy(ax.right).multiplyScalar(isLeft ? -1 : 1).normalize();
+    _ohPalmL.copy(ax.up).negate().normalize();
 
-    const curFingerW = fingerLocal.clone().applyQuaternion(qHandWorld).normalize();
-    const targetFingerW = targetFingerDirRoot.clone().normalize().applyQuaternion(qRoot);
+    _ohCurFingerW.copy(_ohFingerL).applyQuaternion(_ohQHandW).normalize();
+    _ohTargetFingerW.copy(targetFingerDirRoot).normalize().applyQuaternion(qRoot);
 
-    const qParent = new THREE.Quaternion();
-    hand.parent.getWorldQuaternion(qParent);
-    const qParentInv = qParent.clone().invert();
+    hand.parent.getWorldQuaternion(_ohQParent);
+    _ohQParentInv.copy(_ohQParent).invert();
 
-    const d1 = curFingerW.clone().applyQuaternion(qParentInv);
-    const d2 = targetFingerW.clone().applyQuaternion(qParentInv);
-    const align1 = new THREE.Quaternion().setFromUnitVectors(d1, d2);
-    hand.quaternion.premultiply(align1);
+    _ohCurFingerW.applyQuaternion(_ohQParentInv);
+    _ohTargetFingerParent.copy(_ohTargetFingerW).applyQuaternion(_ohQParentInv);
+    _ohAlign.setFromUnitVectors(_ohCurFingerW, _ohTargetFingerParent);
+    hand.quaternion.premultiply(_ohAlign);
+    updateNodeWorld(hand);
 
     // Step 2: Twist hand cleanly around finger axis so palm faces targetPalmDirRoot
-    this.char.root.updateMatrixWorld(true);
-    hand.getWorldQuaternion(qHandWorld);
-    const curPalmW = palmLocal.clone().applyQuaternion(qHandWorld);
-    curPalmW.addScaledVector(targetFingerW, -curPalmW.dot(targetFingerW));
-    const targetPalmW = targetPalmDirRoot.clone().normalize().applyQuaternion(qRoot);
-    targetPalmW.addScaledVector(targetFingerW, -targetPalmW.dot(targetFingerW));
+    hand.getWorldQuaternion(_ohQHandW);
+    _ohCurPalmW.copy(_ohPalmL).applyQuaternion(_ohQHandW);
+    _ohCurPalmW.addScaledVector(_ohTargetFingerW, -_ohCurPalmW.dot(_ohTargetFingerW));
+    _ohTargetPalmW.copy(targetPalmDirRoot).normalize().applyQuaternion(qRoot);
+    _ohTargetPalmW.addScaledVector(_ohTargetFingerW, -_ohTargetPalmW.dot(_ohTargetFingerW));
 
-    if (curPalmW.lengthSq() > 1e-6 && targetPalmW.lengthSq() > 1e-6) {
-      curPalmW.normalize();
-      targetPalmW.normalize();
-      const cross = new THREE.Vector3().crossVectors(curPalmW, targetPalmW);
-      const angle = Math.atan2(cross.dot(targetFingerW), curPalmW.dot(targetPalmW));
-      hand.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(fingerLocal, angle));
+    if (_ohCurPalmW.lengthSq() > 1e-6 && _ohTargetPalmW.lengthSq() > 1e-6) {
+      _ohCurPalmW.normalize();
+      _ohTargetPalmW.normalize();
+      _ohCross.crossVectors(_ohCurPalmW, _ohTargetPalmW);
+      const angle = Math.atan2(_ohCross.dot(_ohTargetFingerW), _ohCurPalmW.dot(_ohTargetPalmW));
+      hand.quaternion.multiply(_ohQTwist.setFromAxisAngle(_ohFingerL, angle));
+      updateNodeWorld(hand);
     }
   }
 
@@ -483,23 +564,15 @@ export class ProceduralAnimator {
           ? Math.abs(Math.cos(this.runPhase)) * 0.048 * stride - this.landCompress * 0.095
           : 0.03;
       const parent = spine.parent;
-      if (parent) {
-        const ws = new THREE.Vector3();
-        parent.getWorldScale(ws);
-        const invS = ws.y > 1e-5 ? 1.0 / ws.y : 1.0;
+      if (spine.parent) {
         const crouchDrop = !(bothLegsLost || oneLegLost) ? this.crouchBlend * 0.42 : 0;
-        spine.position.y += (bob - this.downedDrop - crouchDrop) * invS;
+        spine.position.y += (bob - this.downedDrop - crouchDrop) * this.hipsInvScaleY;
       }
     }
 
     // =========================================================================
     // 4. ARMS, 2-BONE IK, PALM-GROUNDED GRIP & FINGER CURL
     // =========================================================================
-    this.char.root.updateMatrixWorld(true);
-    const qRoot = new THREE.Quaternion();
-    this.char.root.getWorldQuaternion(qRoot);
-    const qRootInv = qRoot.clone().invert();
-
     for (const bName of [
       "mixamorigRightShoulder",
       "mixamorigRightArm",
@@ -522,19 +595,21 @@ export class ProceduralAnimator {
       this._rotateBone("mixamorigRightShoulder", 0, -0.06, -0.04);
     }
 
+    // Single full-tree matrix update after legs, spine, hips & shoulders are posed
     this.char.root.updateMatrixWorld(true);
+    this.char.root.getWorldQuaternion(_uQRoot);
+    _uQRootInv.copy(_uQRoot).invert();
 
     // Anchor hand targets directly to the live upper torso (tracks crouch, lean & downed poses automatically!)
-    const posToRoot = (boneName, fallback) => {
+    const posToRoot = (out, boneName, fx, fy, fz) => {
       const b = this.char.bones[boneName];
-      if (!b) return fallback.clone();
-      const wp = new THREE.Vector3();
-      b.getWorldPosition(wp);
-      return wp.sub(this.char.root.position).applyQuaternion(qRootInv);
+      if (!b) return out.set(fx, fy, fz);
+      _uWp.setFromMatrixPosition(b.matrixWorld);
+      return out.copy(_uWp).sub(this.char.root.position).applyQuaternion(_uQRootInv);
     };
-    const rShRoot = posToRoot("mixamorigRightArm", new THREE.Vector3(0.19, 1.39, 0.01));
-    const lShRoot = posToRoot("mixamorigLeftArm", new THREE.Vector3(-0.19, 1.39, 0.01));
-    const shoulderMidRoot = rShRoot.clone().add(lShRoot).multiplyScalar(0.5);
+    posToRoot(_uRShRoot, "mixamorigRightArm", 0.19, 1.39, 0.01);
+    posToRoot(_uLShRoot, "mixamorigLeftArm", -0.19, 1.39, 0.01);
+    _uShoulderMid.addVectors(_uRShRoot, _uLShRoot).multiplyScalar(0.5);
 
     let slashArc = 0;
     let slashWind = 0;
@@ -544,16 +619,11 @@ export class ProceduralAnimator {
     const muzzleFlip = weaponType === "revolver" ? k * 0.42 : weaponType === "shotgun" ? k * 0.32 : k * 0.14;
     const swayY = Math.sin(this.idlePhase * 0.9) * 0.018 + c * 0.025 * stride;
     const reloadDip = this.reloadBlend * Math.sin(reloadProg * Math.PI);
-    const qAim = new THREE.Quaternion().setFromAxisAngle(
-      new THREE.Vector3(1, 0, 0),
-      aimPitch + muzzleFlip * 0.45 + swayY
-    );
+    _uQAim.setFromAxisAngle(_xAxis, aimPitch + muzzleFlip * 0.45 + swayY);
 
     // Define right-hand palm target relative to shoulderMidRoot per weapon
-    let rightPalmOffset;
-    let rightFingersDir = new THREE.Vector3(-0.20, -0.35, -0.91).applyQuaternion(qAim).normalize();
-    let rightPalmDir = new THREE.Vector3(-0.96, -0.20, 0.18).applyQuaternion(qAim).normalize();
-    const rightPoleDir = new THREE.Vector3(0.82, -0.58, 0.22);
+    _uRightFingers.set(-0.20, -0.35, -0.91).applyQuaternion(_uQAim).normalize();
+    _uRightPalm.set(-0.96, -0.20, 0.18).applyQuaternion(_uQAim).normalize();
 
     if (weaponType === "knife") {
       if (this.slashTimer > 0) {
@@ -561,49 +631,49 @@ export class ProceduralAnimator {
         if (p < 0.25) slashWind = p / 0.25;
         else slashArc = Math.sin(((p - 0.25) / 0.75) * Math.PI);
       }
-      rightPalmOffset = new THREE.Vector3(
+      _uRightPalmOff.set(
         0.22 + slashWind * 0.10 - slashArc * 0.22,
         -0.14 + slashWind * 0.08 - slashArc * 0.04,
         -0.31 + slashWind * 0.08 - slashArc * 0.14
-      ).applyQuaternion(qAim);
-      rightFingersDir = new THREE.Vector3(-0.28 - slashArc * 0.5, -0.25, -0.92).normalize();
-      rightPalmDir = new THREE.Vector3(-0.92, -0.22, 0.32).normalize();
+      ).applyQuaternion(_uQAim);
+      _uRightFingers.set(-0.28 - slashArc * 0.5, -0.25, -0.92).normalize();
+      _uRightPalm.set(-0.92, -0.22, 0.32).normalize();
     } else if (weaponType === "grenade") {
       const toss = this.slashTimer > 0 ? Math.sin((1 - this.slashTimer / 0.34) * Math.PI) : 0;
-      rightPalmOffset = new THREE.Vector3(
+      _uRightPalmOff.set(
         0.22 - toss * 0.06,
         -0.09 + toss * 0.24,
         -0.29 - toss * 0.18
-      ).applyQuaternion(qAim);
-      rightFingersDir = new THREE.Vector3(-0.24, 0.15 + toss * 0.5, -0.95).normalize();
-      rightPalmDir = new THREE.Vector3(-0.94, 0.12, -0.30).normalize();
+      ).applyQuaternion(_uQAim);
+      _uRightFingers.set(-0.24, 0.15 + toss * 0.5, -0.95).normalize();
+      _uRightPalm.set(-0.94, 0.12, -0.30).normalize();
     } else if (weaponType === "revolver") {
-      rightPalmOffset = new THREE.Vector3(0.118, -0.038 + kickY, -0.375 + kickZ).applyQuaternion(qAim);
+      _uRightPalmOff.set(0.118, -0.038 + kickY, -0.375 + kickZ).applyQuaternion(_uQAim);
     } else if (weaponType === "shotgun") {
-      rightPalmOffset = new THREE.Vector3(0.136, -0.072 + kickY, -0.255 + kickZ).applyQuaternion(qAim);
+      _uRightPalmOff.set(0.136, -0.072 + kickY, -0.255 + kickZ).applyQuaternion(_uQAim);
     } else {
       // Rifle: stock nested cleanly in front of right deltoid with room ahead of chest armor
-      rightPalmOffset = new THREE.Vector3(0.132, -0.068 + kickY, -0.250 + kickZ).applyQuaternion(qAim);
+      _uRightPalmOff.set(0.132, -0.068 + kickY, -0.250 + kickZ).applyQuaternion(_uQAim);
     }
 
-    const rightPalmTarget = shoulderMidRoot.clone().add(rightPalmOffset);
-    const rightWristTarget = rightPalmTarget
-      .clone()
-      .addScaledVector(rightFingersDir, -0.046)
-      .addScaledVector(rightPalmDir, -0.020);
+    _uRightPalmTarget.copy(_uShoulderMid).add(_uRightPalmOff);
+    _uRightWristTarget
+      .copy(_uRightPalmTarget)
+      .addScaledVector(_uRightFingers, -0.046)
+      .addScaledVector(_uRightPalm, -0.020);
 
     // Solve Right Arm IK -> Orient Right Hand -> Curl Right Fingers
     this._solveTwoBoneIK(
       "mixamorigRightArm",
       "mixamorigRightForeArm",
       "mixamorigRightHand",
-      rightWristTarget,
-      rightPoleDir,
+      _uRightWristTarget,
+      _uRightPole,
       this.armLengths.upperR,
       this.armLengths.foreR,
-      qRoot
+      _uQRoot
     );
-    this._orientHandBasis("mixamorigRightHand", false, rightFingersDir, rightPalmDir, qRoot);
+    this._orientHandBasis("mixamorigRightHand", false, _uRightFingers, _uRightPalm, _uQRoot);
     this._curlFingers("Right", weaponType === "grenade" ? 1.05 : 0.92, 0.55);
 
     // =========================================================================
@@ -611,30 +681,24 @@ export class ProceduralAnimator {
     // =========================================================================
     const mount = this.char.weaponMount;
     if (mount && mount.parent) {
-      this.char.root.updateMatrixWorld(true);
-      const qParent = new THREE.Quaternion();
-      mount.parent.getWorldQuaternion(qParent);
+      mount.parent.getWorldQuaternion(_uMountQParent);
 
       const reloadTilt = reloadDip * 0.45;
-      const aimEuler = new THREE.Euler(
+      _uAimEuler.set(
         aimPitch + muzzleFlip - slashArc * 0.85 + slashWind * 0.35 + reloadTilt,
         slashArc * 1.1 - slashWind * 0.4,
         reloadTilt * 0.4,
         "YXZ"
       );
-      const qAimLocal = new THREE.Quaternion().setFromEuler(aimEuler);
-      const qTargetWorld = qRoot.clone().multiply(qAimLocal);
-      mount.quaternion.copy(qParent.invert().multiply(qTargetWorld));
+      _uQAimLocal.setFromEuler(_uAimEuler);
+      _uQTargetWorld.copy(_uQRoot).multiply(_uQAimLocal);
+      mount.quaternion.copy(_uMountQParent.invert().multiply(_uQTargetWorld));
+      updateNodeWorld(mount);
     }
 
     // =========================================================================
     // 6. LEFT ARM 2-BONE IK LOCKED TO EXACT WEAPON FOREGRIP / SUPPORT POINT
     // =========================================================================
-    const leftPoleDir = new THREE.Vector3(-0.78, -0.60, 0.20);
-    let leftPalmTarget;
-    let leftFingersDir;
-    let leftPalmDir;
-
     const hasRightArm = !sev?.has("rightArm");
     const hasLeftArm = !sev?.has("leftArm");
     const leftKnifeMode = !hasRightArm && hasLeftArm && weaponType === "knife";
@@ -647,76 +711,72 @@ export class ProceduralAnimator {
         if (p < 0.25) lSlashWind = p / 0.25;
         else lSlashArc = Math.sin(((p - 0.25) / 0.75) * Math.PI);
       }
-      const leftPalmOffset = new THREE.Vector3(
+      _uLeftPalmOff.set(
         -0.22 - lSlashWind * 0.10 + lSlashArc * 0.22,
         -0.14 + lSlashWind * 0.08 - lSlashArc * 0.04,
         -0.31 + lSlashWind * 0.08 - lSlashArc * 0.14
-      ).applyQuaternion(qAim);
-      leftPalmTarget = shoulderMidRoot.clone().add(leftPalmOffset);
-      leftFingersDir = new THREE.Vector3(0.28 + lSlashArc * 0.5, -0.25, -0.92).normalize();
-      leftPalmDir = new THREE.Vector3(0.92, -0.22, 0.32).normalize();
+      ).applyQuaternion(_uQAim);
+      _uLeftPalmTarget.copy(_uShoulderMid).add(_uLeftPalmOff);
+      _uLeftFingers.set(0.28 + lSlashArc * 0.5, -0.25, -0.92).normalize();
+      _uLeftPalm.set(0.92, -0.22, 0.32).normalize();
     } else if (twoHanded && hasRightArm && mount && reloadDip < 0.15) {
-      this.char.root.updateMatrixWorld(true);
       const ws = this.char.handWorldScale?.x || 1;
       const invS = ws > 1e-5 ? 1.0 / ws : 1.0;
 
       // Exact foregrip coordinates inside weaponMount's true weapon-meter space
-      let localGrip;
       if (weaponType === "shotgun") {
         const pumpSlide = this.fireKick > 0.2 ? Math.sin(this.fireKick * Math.PI) * 0.05 : 0;
-        localGrip = new THREE.Vector3(-0.014, 0.004, -0.255 + pumpSlide);
-        leftFingersDir = new THREE.Vector3(0.74, 0.25, -0.62).applyQuaternion(qAim).normalize();
-        leftPalmDir = new THREE.Vector3(0.24, 0.94, 0.22).applyQuaternion(qAim).normalize();
+        _uLocalGrip.set(-0.014, 0.004, -0.255 + pumpSlide);
+        _uLeftFingers.set(0.74, 0.25, -0.62).applyQuaternion(_uQAim).normalize();
+        _uLeftPalm.set(0.24, 0.94, 0.22).applyQuaternion(_uQAim).normalize();
       } else if (weaponType === "revolver") {
         // Tactical two-hand weaver support cupping under/over the right knuckles & grip
-        localGrip = new THREE.Vector3(-0.022, -0.024, 0.012);
-        leftFingersDir = new THREE.Vector3(0.84, 0.18, -0.51).applyQuaternion(qAim).normalize();
-        leftPalmDir = new THREE.Vector3(0.88, -0.15, 0.45).applyQuaternion(qAim).normalize();
+        _uLocalGrip.set(-0.022, -0.024, 0.012);
+        _uLeftFingers.set(0.84, 0.18, -0.51).applyQuaternion(_uQAim).normalize();
+        _uLeftPalm.set(0.88, -0.15, 0.45).applyQuaternion(_uQAim).normalize();
       } else {
         // Rifle angled foregrip directly under forward handguard
-        localGrip = new THREE.Vector3(-0.012, -0.018, -0.245);
-        leftFingersDir = new THREE.Vector3(0.74, 0.22, -0.63).applyQuaternion(qAim).normalize();
-        leftPalmDir = new THREE.Vector3(0.28, 0.92, 0.24).applyQuaternion(qAim).normalize();
+        _uLocalGrip.set(-0.012, -0.018, -0.245);
+        _uLeftFingers.set(0.74, 0.22, -0.63).applyQuaternion(_uQAim).normalize();
+        _uLeftPalm.set(0.28, 0.92, 0.24).applyQuaternion(_uQAim).normalize();
       }
 
-      const gripWorld = mount.localToWorld(localGrip.multiplyScalar(invS));
-      leftPalmTarget = gripWorld.sub(this.char.root.position).applyQuaternion(qRootInv);
+      _uGripWorld.copy(_uLocalGrip).multiplyScalar(invS).applyMatrix4(mount.matrixWorld);
+      _uLeftPalmTarget.copy(_uGripWorld).sub(this.char.root.position).applyQuaternion(_uQRootInv);
     } else if (twoHanded && reloadDip >= 0.15) {
       // Natural tactical mag-pouch drop during reload
-      leftPalmTarget = shoulderMidRoot.clone().add(new THREE.Vector3(-0.14, -0.32 * reloadDip - 0.12, -0.18));
-      leftFingersDir = new THREE.Vector3(0.7, -0.3, -0.6).normalize();
-      leftPalmDir = new THREE.Vector3(0.6, 0.6, 0.4).normalize();
+      _uLeftPalmTarget.copy(_uShoulderMid).add(_uLeftPalmOff.set(-0.14, -0.32 * reloadDip - 0.12, -0.18));
+      _uLeftFingers.set(0.7, -0.3, -0.6).normalize();
+      _uLeftPalm.set(0.6, 0.6, 0.4).normalize();
     } else {
       // Knife / Grenade off-hand ready guard stance
       const armSwing = s * 0.06 * stride;
-      leftPalmTarget = shoulderMidRoot.clone().add(new THREE.Vector3(-0.20, -0.14 + armSwing, -0.24));
-      leftFingersDir = new THREE.Vector3(0.55, -0.25, -0.79).normalize();
-      leftPalmDir = new THREE.Vector3(0.85, 0.15, 0.50).normalize();
+      _uLeftPalmTarget.copy(_uShoulderMid).add(_uLeftPalmOff.set(-0.20, -0.14 + armSwing, -0.24));
+      _uLeftFingers.set(0.55, -0.25, -0.79).normalize();
+      _uLeftPalm.set(0.85, 0.15, 0.50).normalize();
     }
 
-    const leftWristTarget = leftPalmTarget
-      .clone()
-      .addScaledVector(leftFingersDir, -0.040)
-      .addScaledVector(leftPalmDir, -0.018);
+    _uLeftWristTarget
+      .copy(_uLeftPalmTarget)
+      .addScaledVector(_uLeftFingers, -0.040)
+      .addScaledVector(_uLeftPalm, -0.018);
 
     this._solveTwoBoneIK(
       "mixamorigLeftArm",
       "mixamorigLeftForeArm",
       "mixamorigLeftHand",
-      leftWristTarget,
-      leftPoleDir,
+      _uLeftWristTarget,
+      _uLeftPole,
       this.armLengths.upperL,
       this.armLengths.foreL,
-      qRoot
+      _uQRoot
     );
-    this._orientHandBasis("mixamorigLeftHand", true, leftFingersDir, leftPalmDir, qRoot);
+    this._orientHandBasis("mixamorigLeftHand", true, _uLeftFingers, _uLeftPalm, _uQRoot);
     this._curlFingers("Left", leftKnifeMode ? 0.92 : twoHanded && reloadDip < 0.15 ? 0.78 : 0.95, leftKnifeMode ? 0.55 : 0.45);
 
     const leftMount = this.char.leftWeaponMount;
     if (leftKnifeMode && leftMount && leftMount.parent) {
-      this.char.root.updateMatrixWorld(true);
-      const qParentL = new THREE.Quaternion();
-      leftMount.parent.getWorldQuaternion(qParentL);
+      leftMount.parent.getWorldQuaternion(_uLeftMountQParent);
 
       let lSlashArc = 0;
       let lSlashWind = 0;
@@ -725,14 +785,15 @@ export class ProceduralAnimator {
         if (p < 0.25) lSlashWind = p / 0.25;
         else lSlashArc = Math.sin(((p - 0.25) / 0.75) * Math.PI);
       }
-      const leftAimEuler = new THREE.Euler(
+      _uLeftAimEuler.set(
         aimPitch - lSlashArc * 0.85 + lSlashWind * 0.35,
         -lSlashArc * 1.1 + lSlashWind * 0.4,
         0,
         "YXZ"
       );
-      const qTargetWorldL = qRoot.clone().multiply(new THREE.Quaternion().setFromEuler(leftAimEuler));
-      leftMount.quaternion.copy(qParentL.invert().multiply(qTargetWorldL));
+      _uLeftQTargetWorld.copy(_uQRoot).multiply(_uQAimLocal.setFromEuler(_uLeftAimEuler));
+      leftMount.quaternion.copy(_uLeftMountQParent.invert().multiply(_uLeftQTargetWorld));
+      updateNodeWorld(leftMount);
     }
   }
 }

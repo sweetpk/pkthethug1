@@ -5,6 +5,17 @@ const FIXED_DT = 1 / 60;
 const MAX_DECALS = 100;
 const MAX_BLOOD_DROPS = 210;
 
+const _zAxis = new THREE.Vector3(0, 0, 1);
+
+function updateNodeWorld(node) {
+  node.updateMatrix();
+  if (node.parent) {
+    node.matrixWorld.multiplyMatrices(node.parent.matrixWorld, node.matrix);
+  } else {
+    node.matrixWorld.copy(node.matrix);
+  }
+}
+
 export class RagdollSystem {
   constructor(scene, arena, charFactory) {
     this.scene = scene;
@@ -14,17 +25,19 @@ export class RagdollSystem {
     this.ragdolls = [];
     this.limbs = [];
     this.droppedWeapons = [];
-    this.decals = [];
     this.bloodDrops = [];
     this.accumulator = 0;
 
-    // Shared cel-shaded blood droplets & floor/wall splatters
+    // Shared instanced cel-shaded blood droplets (1 draw call for all 210 drops)
     this.dropGeo = new THREE.SphereGeometry(0.038, 5, 4);
     this.dropMat = new THREE.MeshBasicMaterial({ color: 0xa80810 });
+    this.bloodInstMesh = new THREE.InstancedMesh(this.dropGeo, this.dropMat, MAX_BLOOD_DROPS);
+    this.bloodInstMesh.frustumCulled = false;
+    this.bloodInstMesh.count = 0;
+    this.scene.add(this.bloodInstMesh);
 
-    this.decalGeo = new THREE.CircleGeometry(0.45, 10);
-    this.decalGeo.rotateX(-Math.PI / 2);
-    this.wallDecalGeo = new THREE.CircleGeometry(0.38, 9);
+    // Shared instanced ring buffer for floor & wall blood splatters (1 draw call for all 100 decals)
+    this.unitDecalGeo = new THREE.CircleGeometry(1.0, 10);
     this.decalMat = new THREE.MeshBasicMaterial({
       color: 0x6b0308,
       transparent: true,
@@ -33,12 +46,44 @@ export class RagdollSystem {
       polygonOffset: true,
       polygonOffsetFactor: -2,
     });
+    this.decalInstMesh = new THREE.InstancedMesh(this.unitDecalGeo, this.decalMat, MAX_DECALS);
+    this.decalInstMesh.frustumCulled = false;
+    this.decalInstMesh.count = 0;
+    this.scene.add(this.decalInstMesh);
+    this.decalWriteIdx = 0;
+    this.decalCount = 0;
+
+    // Zero-allocation physics & bone sync scratch objects
+    this._dummy = new THREE.Object3D();
+    this._floorEuler = new THREE.Euler(0, 0, 0, "YXZ");
+    this._tmpVel = new THREE.Vector3();
+    this._bPos = new THREE.Vector3();
+    this._bVel = new THREE.Vector3();
+    this._vUp = new THREE.Vector3();
+    this._vRight = new THREE.Vector3();
+    this._vFwd = new THREE.Vector3();
+    this._vOrthoRight = new THREE.Vector3();
+    this._vLocalHips = new THREE.Vector3();
+    this._vDirInParent = new THREE.Vector3();
+    this._qParent = new THREE.Quaternion();
+    this._qTargetWorld = new THREE.Quaternion();
+    this._qTargetBasis = new THREE.Quaternion();
+    this._qDelta = new THREE.Quaternion();
+    this._mBasis = new THREE.Matrix4();
+    this._vDecalPos = new THREE.Vector3();
   }
 
   /**
    * Converts a dying character's skeleton into a fixed-timestep Verlet physics ragdoll.
    */
   spawnRagdoll(charInst, hitImpulse, hitBoneZone = "chest", initVel = new THREE.Vector3(), droppedWeaponMesh = null) {
+    // Disable frustum culling while ragdoll bones tumble away from root.position
+    if (charInst.skinnedMeshes) {
+      for (const sm of charInst.skinnedMeshes) sm.frustumCulled = false;
+    }
+    if (charInst.outlineMesh) {
+      charInst.outlineMesh.frustumCulled = false;
+    }
     charInst.root.updateMatrixWorld(true);
 
     // Detach held weapons from right & left hands
@@ -251,6 +296,8 @@ export class RagdollSystem {
       spineParent,
       basisToSpineQuat,
       lastFwd: fwd0.clone(),
+      sleepTimer: 0,
+      sleeping: false,
       age: 0,
       ttl: 11.0,
     });
@@ -270,6 +317,7 @@ export class RagdollSystem {
       pos: weaponMesh.position,
       vel,
       angVel: new THREE.Vector3((Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12),
+      sleeping: false,
       age: 0,
       ttl: 9.0,
     });
@@ -301,6 +349,7 @@ export class RagdollSystem {
         (Math.random() - 0.5) * 16
       ),
       radius: zoneName === "head" ? 0.13 : 0.09,
+      sleeping: false,
       age: 0,
       ttl: 11.0,
       dripTimer: 0,
@@ -310,25 +359,20 @@ export class RagdollSystem {
   }
 
   spawnBloodBurst(pos, dirVel = new THREE.Vector3(), count = 10, heavy = false) {
+    const spread = heavy ? 5.2 : 3.2;
     for (let i = 0; i < count; i++) {
       if (this.bloodDrops.length >= MAX_BLOOD_DROPS) {
-        const old = this.bloodDrops.shift();
-        this.scene.remove(old.mesh);
+        this.bloodDrops.shift();
       }
-      const m = new THREE.Mesh(this.dropGeo, this.dropMat);
       const s = heavy ? 0.7 + Math.random() * 1.1 : 0.44 + Math.random() * 0.72;
-      m.scale.setScalar(s);
-      m.position.copy(pos);
-      this.scene.add(m);
-
-      const spread = heavy ? 5.2 : 3.2;
       this.bloodDrops.push({
-        mesh: m,
-        vel: new THREE.Vector3(
-          dirVel.x + (Math.random() - 0.5) * spread,
-          dirVel.y + 1.2 + Math.random() * (heavy ? 4.2 : 2.6),
-          dirVel.z + (Math.random() - 0.5) * spread
-        ),
+        x: pos.x,
+        y: pos.y,
+        z: pos.z,
+        vx: dirVel.x + (Math.random() - 0.5) * spread,
+        vy: dirVel.y + 1.2 + Math.random() * (heavy ? 4.2 : 2.6),
+        vz: dirVel.z + (Math.random() - 0.5) * spread,
+        scale: s,
         age: 0,
         ttl: 1.4,
         splatted: false,
@@ -336,33 +380,33 @@ export class RagdollSystem {
     }
   }
 
+  _writeDecalMatrix() {
+    this._dummy.updateMatrix();
+    this.decalInstMesh.setMatrixAt(this.decalWriteIdx, this._dummy.matrix);
+    this.decalWriteIdx = (this.decalWriteIdx + 1) % MAX_DECALS;
+    if (this.decalCount < MAX_DECALS) this.decalCount++;
+    this.decalInstMesh.count = this.decalCount;
+    this.decalInstMesh.instanceMatrix.needsUpdate = true;
+  }
+
   spawnBloodDecal(pos, scale = 1.0) {
-    if (this.decals.length >= MAX_DECALS) {
-      const old = this.decals.shift();
-      this.scene.remove(old);
-    }
-    const mesh = new THREE.Mesh(this.decalGeo, this.decalMat);
-    mesh.position.set(pos.x, pos.y + 0.016, pos.z);
-    mesh.rotation.y = Math.random() * Math.PI * 2;
-    const sx = scale * (0.7 + Math.random() * 0.7);
-    const sz = scale * (0.7 + Math.random() * 0.7);
-    mesh.scale.set(sx, 1, sz);
-    this.scene.add(mesh);
-    this.decals.push(mesh);
+    this._dummy.position.set(pos.x, pos.y + 0.016, pos.z);
+    this._floorEuler.set(-Math.PI / 2, Math.random() * Math.PI * 2, 0);
+    this._dummy.quaternion.setFromEuler(this._floorEuler);
+    const sx = 0.45 * scale * (0.7 + Math.random() * 0.7);
+    const sz = 0.45 * scale * (0.7 + Math.random() * 0.7);
+    this._dummy.scale.set(sx, sz, 1);
+    this._writeDecalMatrix();
   }
 
   spawnWallBloodSplatter(point, normal, scale = 1.0) {
-    if (this.decals.length >= MAX_DECALS) {
-      const old = this.decals.shift();
-      this.scene.remove(old);
-    }
-    const mesh = new THREE.Mesh(this.wallDecalGeo, this.decalMat);
-    mesh.position.copy(point).addScaledVector(normal, 0.018);
-    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
-    mesh.rotateZ(Math.random() * Math.PI * 2);
-    mesh.scale.set(scale * (0.75 + Math.random() * 0.65), scale * (0.75 + Math.random() * 0.8), 1);
-    this.scene.add(mesh);
-    this.decals.push(mesh);
+    this._dummy.position.copy(point).addScaledVector(normal, 0.018);
+    this._dummy.quaternion.setFromUnitVectors(_zAxis, normal);
+    this._dummy.rotateZ(Math.random() * Math.PI * 2);
+    const sx = 0.38 * scale * (0.75 + Math.random() * 0.65);
+    const sy = 0.38 * scale * (0.75 + Math.random() * 0.8);
+    this._dummy.scale.set(sx, sy, 1);
+    this._writeDecalMatrix();
   }
 
   update(dt) {
@@ -382,7 +426,8 @@ export class RagdollSystem {
   }
 
   _stepRagdolls(dt) {
-    const tmpVel = new THREE.Vector3();
+    const tmpVel = this._tmpVel;
+    const decalPos = this._vDecalPos;
 
     for (let i = this.ragdolls.length - 1; i >= 0; i--) {
       const r = this.ragdolls[i];
@@ -399,7 +444,11 @@ export class RagdollSystem {
         continue;
       }
 
+      if (r.sleeping) continue;
+
       // Verlet integration with gentle air drag & settle sleep damping
+      let allGrounded = true;
+      let maxSpeedSq = 0;
       for (const n of r.nodeList) {
         let vx = n.pos.x - n.prev.x;
         let vy = n.pos.y - n.prev.y;
@@ -410,8 +459,12 @@ export class RagdollSystem {
         vy *= drag;
         vz *= drag;
 
+        const v2 = vx * vx + vy * vy + vz * vz;
+        if (v2 > maxSpeedSq) maxSpeedSq = v2;
+        if (!n.grounded) allGrounded = false;
+
         // Micro-sleep on floor to eliminate jitter
-        if (n.grounded && vx * vx + vy * vy + vz * vz < 0.000018) {
+        if (n.grounded && v2 < 0.000018) {
           vx = 0;
           vy = 0;
           vz = 0;
@@ -452,17 +505,25 @@ export class RagdollSystem {
 
         for (const n of r.nodeList) {
           tmpVel.subVectors(n.pos, n.prev).divideScalar(dt);
-          const speedBefore = tmpVel.length();
+          const speedSqBefore = tmpVel.lengthSq();
           const hit = this.arena.resolveSphere(n.pos, tmpVel, n.radius, 0.14, 0.72);
           if (hit) {
             n.grounded = true;
             n.prev.copy(n.pos).addScaledVector(tmpVel, -dt);
-            if (!n.bloodied && speedBefore > 2.4) {
+            if (!n.bloodied && speedSqBefore > 5.76) {
               n.bloodied = true;
-              this.spawnBloodDecal(new THREE.Vector3(n.pos.x, n.pos.y - n.radius, n.pos.z), 0.78);
+              decalPos.set(n.pos.x, n.pos.y - n.radius, n.pos.z);
+              this.spawnBloodDecal(decalPos, 0.78);
             }
           }
         }
+      }
+
+      if (r.age > 0.6 && allGrounded && maxSpeedSq < 0.00004) {
+        r.sleepTimer += dt;
+        if (r.sleepTimer >= 0.35) r.sleeping = true;
+      } else {
+        r.sleepTimer = 0;
       }
 
       this._syncRagdollBones(r);
@@ -470,6 +531,10 @@ export class RagdollSystem {
   }
 
   _updatePropsAndBlood(dt) {
+    const decalPos = this._vDecalPos;
+    const bPos = this._bPos;
+    const bVel = this._bVel;
+
     for (let i = this.droppedWeapons.length - 1; i >= 0; i--) {
       const w = this.droppedWeapons[i];
       w.age += dt;
@@ -478,13 +543,19 @@ export class RagdollSystem {
         this.droppedWeapons.splice(i, 1);
         continue;
       }
+      if (w.sleeping) continue;
       w.vel.y += GRAVITY * dt;
       w.pos.addScaledVector(w.vel, dt);
       w.mesh.rotation.x += w.angVel.x * dt;
       w.mesh.rotation.y += w.angVel.y * dt;
       w.mesh.rotation.z += w.angVel.z * dt;
       const hit = this.arena.resolveSphere(w.pos, w.vel, 0.12, 0.28, 0.74);
-      if (hit) w.angVel.multiplyScalar(0.65);
+      if (hit) {
+        w.angVel.multiplyScalar(0.65);
+        if (w.vel.lengthSq() < 0.002 && w.angVel.lengthSq() < 0.02) {
+          w.sleeping = true;
+        }
+      }
     }
 
     for (let i = this.limbs.length - 1; i >= 0; i--) {
@@ -495,6 +566,7 @@ export class RagdollSystem {
         this.limbs.splice(i, 1);
         continue;
       }
+      if (l.sleeping) continue;
 
       l.vel.y += GRAVITY * dt;
       l.pos.addScaledVector(l.vel, dt);
@@ -505,36 +577,61 @@ export class RagdollSystem {
       const hit = this.arena.resolveSphere(l.pos, l.vel, l.radius, 0.34, 0.78);
       if (hit) {
         l.angVel.multiplyScalar(0.75);
-        if (l.vel.length() > 1.8) {
-          this.spawnBloodDecal(new THREE.Vector3(l.pos.x, l.pos.y - l.radius, l.pos.z), 0.42);
+        if (l.vel.lengthSq() > 3.24) {
+          decalPos.set(l.pos.x, l.pos.y - l.radius, l.pos.z);
+          this.spawnBloodDecal(decalPos, 0.42);
+        } else if (l.vel.lengthSq() < 0.002 && l.angVel.lengthSq() < 0.02) {
+          l.sleeping = true;
         }
       }
 
       l.dripTimer += dt;
-      if (l.age < 1.8 && l.vel.length() > 1.5 && l.dripTimer > 0.11) {
+      if (l.age < 1.8 && l.vel.lengthSq() > 2.25 && l.dripTimer > 0.11) {
         l.dripTimer = 0;
-        this.spawnBloodBurst(l.pos, l.vel.clone().multiplyScalar(0.25), 1, false);
+        bVel.copy(l.vel).multiplyScalar(0.25);
+        this.spawnBloodBurst(l.pos, bVel, 1, false);
       }
     }
 
+    const dummy = this._dummy;
+    dummy.quaternion.set(0, 0, 0, 1);
+    const hadDrops = this.bloodInstMesh.count > 0;
     for (let i = this.bloodDrops.length - 1; i >= 0; i--) {
       const b = this.bloodDrops[i];
       b.age += dt;
       if (b.age >= b.ttl) {
-        this.scene.remove(b.mesh);
-        this.bloodDrops.splice(i, 1);
+        const last = this.bloodDrops.length - 1;
+        if (i !== last) this.bloodDrops[i] = this.bloodDrops[last];
+        this.bloodDrops.pop();
         continue;
       }
-      b.vel.y += GRAVITY * dt;
-      b.mesh.position.addScaledVector(b.vel, dt);
-      const hit = this.arena.resolveSphere(b.mesh.position, b.vel, 0.03, 0.1, 0.5);
-      if (hit && !b.splatted) {
-        b.splatted = true;
-        if (Math.random() < 0.34) {
-          this.spawnBloodDecal(b.mesh.position, 0.30 + Math.random() * 0.32);
+      if (!b.splatted) {
+        b.vy += GRAVITY * dt;
+        bPos.set(b.x + b.vx * dt, b.y + b.vy * dt, b.z + b.vz * dt);
+        bVel.set(b.vx, b.vy, b.vz);
+        const hit = this.arena.resolveSphere(bPos, bVel, 0.03, 0.1, 0.5);
+        b.x = bPos.x;
+        b.y = bPos.y;
+        b.z = bPos.z;
+        b.vx = bVel.x;
+        b.vy = bVel.y;
+        b.vz = bVel.z;
+        if (hit) {
+          b.splatted = true;
+          if (Math.random() < 0.34) {
+            this.spawnBloodDecal(bPos, 0.30 + Math.random() * 0.32);
+          }
+          b.age = Math.max(b.age, b.ttl - 0.15);
         }
-        b.age = Math.max(b.age, b.ttl - 0.15);
       }
+      dummy.position.set(b.x, b.y, b.z);
+      dummy.scale.setScalar(b.scale);
+      dummy.updateMatrix();
+      this.bloodInstMesh.setMatrixAt(i, dummy.matrix);
+    }
+    this.bloodInstMesh.count = this.bloodDrops.length;
+    if (this.bloodDrops.length > 0 || hadDrops) {
+      this.bloodInstMesh.instanceMatrix.needsUpdate = true;
     }
   }
 
@@ -542,41 +639,41 @@ export class RagdollSystem {
     const { spineBone, spineParent, nodes, aligners, basisToSpineQuat, lastFwd } = r;
     if (!spineBone || !spineParent) return;
 
-    spineParent.updateMatrixWorld(true);
-    const localHips = nodes.hips.pos.clone();
+    const localHips = this._vLocalHips.copy(nodes.hips.pos);
     spineParent.worldToLocal(localHips);
     spineBone.position.copy(localHips);
 
-    const up = nodes.chest.pos.clone().sub(nodes.hips.pos);
-    const right = nodes.shoulderR.pos.clone().sub(nodes.shoulderL.pos);
+    const up = this._vUp.subVectors(nodes.chest.pos, nodes.hips.pos);
+    const right = this._vRight.subVectors(nodes.shoulderR.pos, nodes.shoulderL.pos);
     if (up.lengthSq() > 0.02 && right.lengthSq() > 0.02) {
       up.normalize();
       right.normalize();
-      let fwd = new THREE.Vector3().crossVectors(up, right);
+      const fwd = this._vFwd.crossVectors(up, right);
       if (fwd.lengthSq() < 0.04) {
         fwd.copy(lastFwd);
       } else {
         fwd.normalize();
         lastFwd.copy(fwd);
       }
-      const orthoRight = new THREE.Vector3().crossVectors(fwd, up).normalize();
-      const targetWorldBasis = new THREE.Quaternion().setFromRotationMatrix(
-        new THREE.Matrix4().makeBasis(orthoRight, up, fwd)
-      );
-      const targetWorldQuat = targetWorldBasis.multiply(basisToSpineQuat);
-      const parentWorldQuat = new THREE.Quaternion();
-      spineParent.getWorldQuaternion(parentWorldQuat);
-      spineBone.quaternion.copy(parentWorldQuat.invert().multiply(targetWorldQuat));
+      const orthoRight = this._vOrthoRight.crossVectors(fwd, up).normalize();
+      this._mBasis.makeBasis(orthoRight, up, fwd);
+      this._qTargetBasis.setFromRotationMatrix(this._mBasis);
+      this._qTargetWorld.copy(this._qTargetBasis).multiply(basisToSpineQuat);
+      spineParent.getWorldQuaternion(this._qParent);
+      spineBone.quaternion.copy(this._qParent.invert().multiply(this._qTargetWorld));
     }
 
-    const qParent = new THREE.Quaternion();
-    const dirInParent = new THREE.Vector3();
-    const deltaQuat = new THREE.Quaternion();
+    updateNodeWorld(spineBone);
+    spineBone.updateMatrixWorld(true);
 
-    for (const al of aligners) {
+    const qParent = this._qParent;
+    const dirInParent = this._vDirInParent;
+    const deltaQuat = this._qDelta;
+
+    for (let i = 0; i < aligners.length; i++) {
+      const al = aligners[i];
       const bone = al.bone;
       if (!bone.parent) continue;
-      bone.parent.updateMatrixWorld(true);
       bone.parent.getWorldQuaternion(qParent);
 
       dirInParent.subVectors(al.nB.pos, al.nA.pos);
@@ -585,10 +682,10 @@ export class RagdollSystem {
 
       deltaQuat.setFromUnitVectors(al.restDirInParent, dirInParent);
       bone.quaternion.copy(deltaQuat).multiply(al.restQuat);
+      updateNodeWorld(bone);
     }
 
-    this.charFactory.syncAllSkeletons(r.charInst);
-    r.charInst.root.updateMatrixWorld(true);
+    spineBone.updateMatrixWorld(true);
   }
 
   clearAll() {
@@ -598,12 +695,15 @@ export class RagdollSystem {
     }
     for (const l of this.limbs) this.scene.remove(l.mesh);
     for (const w of this.droppedWeapons) this.scene.remove(w.mesh);
-    for (const d of this.decals) this.scene.remove(d);
-    for (const b of this.bloodDrops) this.scene.remove(b.mesh);
     this.ragdolls.length = 0;
     this.limbs.length = 0;
     this.droppedWeapons.length = 0;
-    this.decals.length = 0;
     this.bloodDrops.length = 0;
+    this.bloodInstMesh.count = 0;
+    this.bloodInstMesh.instanceMatrix.needsUpdate = true;
+    this.decalCount = 0;
+    this.decalWriteIdx = 0;
+    this.decalInstMesh.count = 0;
+    this.decalInstMesh.instanceMatrix.needsUpdate = true;
   }
 }

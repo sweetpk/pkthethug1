@@ -1,6 +1,13 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { toToonMaterial, addInkEdges, getToonGradientMap, getInkEdgeMaterial } from "../graphics/CelShaderHelper.js";
+import {
+  toToonMaterial,
+  getToonGradientMap,
+  getInkEdgeMaterial,
+  mergeStaticGeometries,
+  mergeStaticEdges,
+  getMaterialSignature,
+} from "../graphics/CelShaderHelper.js";
 
 /**
  * Loads the Foundry FPS Arena (.glb + arena_spec.json), enhances lighting/pickups,
@@ -24,57 +31,28 @@ export class ArenaWorld {
     this.triangles = [];
     this.collidableMeshes = [];
     this.clouds = [];
+    this.cloudMeshes = [];
     this.banners = [];
     this.pennants = [];
     this.radars = [];
     this.skyMat = null;
+
+    // Zero-allocation spatial query buffers & physics scratch objects
+    this._triStamp = null;
+    this._stampId = 0;
+    this._candBuf = [];
+    this._cloudDummy = new THREE.Object3D();
+    this._closest = new THREE.Vector3();
+    this._sphereCenter = new THREE.Vector3();
+    this._h = new THREE.Vector3();
+    this._s = new THREE.Vector3();
+    this._q = new THREE.Vector3();
+    this._moveRes = { grounded: false, onSteel: false };
+    this._yOffsets = [0, 0, 0];
   }
 
   _mergeStaticGeos(parts) {
-    const expanded = [];
-    let totalVerts = 0;
-    const v = new THREE.Vector3();
-    const n = new THREE.Vector3();
-    const normMat = new THREE.Matrix3();
-
-    for (const { geo, matrix } of parts) {
-      const pos = geo.attributes.position;
-      const norm = geo.attributes.normal;
-      const idx = geo.index;
-      const count = idx ? idx.count : pos.count;
-      const pArr = new Float32Array(count * 3);
-      const nArr = new Float32Array(count * 3);
-      normMat.getNormalMatrix(matrix);
-
-      for (let i = 0; i < count; i++) {
-        const vi = idx ? idx.getX(i) : i;
-        v.fromBufferAttribute(pos, vi).applyMatrix4(matrix);
-        pArr[i * 3] = v.x;
-        pArr[i * 3 + 1] = v.y;
-        pArr[i * 3 + 2] = v.z;
-        if (norm) {
-          n.fromBufferAttribute(norm, vi).applyMatrix3(normMat).normalize();
-          nArr[i * 3] = n.x;
-          nArr[i * 3 + 1] = n.y;
-          nArr[i * 3 + 2] = n.z;
-        }
-      }
-      expanded.push({ pArr, nArr, count });
-      totalVerts += count;
-    }
-
-    const outPos = new Float32Array(totalVerts * 3);
-    const outNorm = new Float32Array(totalVerts * 3);
-    let off = 0;
-    for (const e of expanded) {
-      outPos.set(e.pArr, off);
-      outNorm.set(e.nArr, off);
-      off += e.count * 3;
-    }
-    const merged = new THREE.BufferGeometry();
-    merged.setAttribute("position", new THREE.BufferAttribute(outPos, 3));
-    merged.setAttribute("normal", new THREE.BufferAttribute(outNorm, 3));
-    return merged;
+    return mergeStaticGeometries(parts);
   }
 
   async load() {
@@ -101,6 +79,8 @@ export class ArenaWorld {
     this.scene.fog = new THREE.FogExp2(0x7cc7fc, 0.0042);
 
     const hemi = new THREE.HemisphereLight(0xd4eeff, 0x4d4a46, 1.18);
+    hemi.matrixAutoUpdate = false;
+    hemi.updateMatrix();
     this.scene.add(hemi);
 
     // Crisp sun key light aligned with sky sun
@@ -116,11 +96,15 @@ export class ArenaWorld {
     dir.shadow.camera.bottom = -18;
     dir.shadow.bias = -0.0003;
     dir.shadow.normalBias = 0.025;
+    dir.matrixAutoUpdate = false;
+    dir.updateMatrix();
     this.scene.add(dir);
 
     // Subtle cool sky bounce fill preserving bluish contrast without washing highlights
     const fill = new THREE.DirectionalLight(0x84c7ff, 0.52);
     fill.position.set(-14, 15, 18);
+    fill.matrixAutoUpdate = false;
+    fill.updateMatrix();
     this.scene.add(fill);
   }
 
@@ -196,10 +180,11 @@ export class ArenaWorld {
     });
     const skyDome = new THREE.Mesh(skyGeo, this.skyMat);
     skyDome.name = "CelSkybox";
+    skyDome.matrixAutoUpdate = false;
+    skyDome.updateMatrix();
     this.scene.add(skyDome);
 
-    // Crisp sculpted cel-shaded cumulus clouds: front faces write depth FIRST (renderOrder 1),
-    // BackSide outline draws SECOND (renderOrder 2) so inner intersecting seams never show!
+    // Crisp sculpted cel-shaded cumulus clouds (batched into 6 InstancedMeshes across 3 layouts)
     const cloudMat = new THREE.MeshToonMaterial({
       color: 0xffffff,
       emissive: 0x9ecaff,
@@ -221,40 +206,73 @@ export class ArenaWorld {
       [[-2.3, -0.08, 0.1, 1.4, 0.68, 1.15], [-0.5, 0.40, -0.15, 1.85, 1.08, 1.3], [1.1, 0.46, 0.15, 1.95, 1.12, 1.35], [2.5, -0.04, 0.0, 1.3, 0.68, 1.05]],
     ];
 
-    for (let i = 0; i < 16; i++) {
-      const cluster = new THREE.Group();
-      const layout = cloudLayouts[i % cloudLayouts.length];
-      const scaleMult = 0.85 + (i % 4) * 0.22;
+    const layoutCounts = [0, 0, 0];
+    for (let i = 0; i < 16; i++) layoutCounts[i % cloudLayouts.length]++;
 
-      for (const [px, py, pz, sx, sy, sz] of layout) {
-        const puff = new THREE.Mesh(puffGeo, cloudMat);
-        puff.position.set(px, py, pz);
-        puff.scale.set(sx, sy, sz);
-        puff.renderOrder = 1;
-        cluster.add(puff);
+    const cloudDummy = new THREE.Object3D();
+    for (let li = 0; li < cloudLayouts.length; li++) {
+      const puffParts = [];
+      const outlineParts = [];
+      for (const [px, py, pz, sx, sy, sz] of cloudLayouts[li]) {
+        cloudDummy.position.set(px, py, pz);
+        cloudDummy.rotation.set(0, 0, 0);
+        cloudDummy.scale.set(sx, sy, sz);
+        cloudDummy.updateMatrix();
+        puffParts.push({ geo: puffGeo, matrix: cloudDummy.matrix.clone() });
 
-        // Drawn after puff front faces so depth test strips all internal intersections cleanly
-        const outline = new THREE.Mesh(puffGeo, cloudOutlineMat);
-        outline.position.set(px, py, pz);
-        outline.scale.set(sx + 0.095, sy + 0.075, sz + 0.095);
-        outline.renderOrder = 2;
-        cluster.add(outline);
+        cloudDummy.scale.set(sx + 0.095, sy + 0.075, sz + 0.095);
+        cloudDummy.updateMatrix();
+        outlineParts.push({ geo: puffGeo, matrix: cloudDummy.matrix.clone() });
       }
+      const mergedPuffGeo = mergeStaticGeometries(puffParts);
+      const mergedOutlineGeo = mergeStaticGeometries(outlineParts);
 
+      const puffInst = new THREE.InstancedMesh(mergedPuffGeo, cloudMat, layoutCounts[li]);
+      puffInst.renderOrder = 1;
+      puffInst.frustumCulled = false;
+
+      const outlineInst = new THREE.InstancedMesh(mergedOutlineGeo, cloudOutlineMat, layoutCounts[li]);
+      outlineInst.renderOrder = 2;
+      outlineInst.frustumCulled = false;
+
+      this.scene.add(puffInst, outlineInst);
+      this.cloudMeshes.push({ puffInst, outlineInst, nextIdx: 0 });
+    }
+    puffGeo.dispose();
+
+    for (let i = 0; i < 16; i++) {
+      const layoutIdx = i % cloudLayouts.length;
+      const batch = this.cloudMeshes[layoutIdx];
+      const instanceIdx = batch.nextIdx++;
       const angle = (i / 16) * Math.PI * 2 + (i % 3) * 0.16;
       const radius = 20 + (i % 4) * 12;
-      cluster.scale.setScalar(scaleMult);
-      cluster.position.set(
-        Math.cos(angle) * radius,
-        15.5 + (i % 4) * 2.6,
-        Math.sin(angle) * radius
-      );
-      cluster.rotation.y = angle + Math.PI * 0.5;
-      this.scene.add(cluster);
+      const x = Math.cos(angle) * radius;
+      const y = 15.5 + (i % 4) * 2.6;
+      const z = Math.sin(angle) * radius;
+      const rotY = angle + Math.PI * 0.5;
+      const scale = 0.85 + (i % 4) * 0.22;
+
+      cloudDummy.position.set(x, y, z);
+      cloudDummy.rotation.set(0, rotY, 0);
+      cloudDummy.scale.setScalar(scale);
+      cloudDummy.updateMatrix();
+      batch.puffInst.setMatrixAt(instanceIdx, cloudDummy.matrix);
+      batch.outlineInst.setMatrixAt(instanceIdx, cloudDummy.matrix);
+
       this.clouds.push({
-        group: cluster,
+        layoutIdx,
+        instanceIdx,
+        x,
+        y,
+        z,
+        rotY,
+        scale,
         speed: 0.45 + (i % 4) * 0.22,
       });
+    }
+    for (const batch of this.cloudMeshes) {
+      batch.puffInst.instanceMatrix.needsUpdate = true;
+      batch.outlineInst.instanceMatrix.needsUpdate = true;
     }
   }
 
@@ -279,19 +297,17 @@ export class ArenaWorld {
     const ab = new THREE.Vector3();
     const ac = new THREE.Vector3();
 
+    const buckets = new Map();
+    const edgeParts = [];
+    const oldMeshes = [];
+
     this.root.traverse((obj) => {
       if (!obj.isMesh) return;
+      oldMeshes.push(obj);
 
       const name = obj.name || "";
       const origMat = obj.material;
       const isSteel = origMat?.name?.includes("steel") || name.includes("Catwalk") || name.includes("Deck");
-
-      // Convert every arena material to crisp cel-shaded MeshToonMaterial
-      if (origMat) {
-        obj.material = toToonMaterial(origMat);
-      }
-
-      // Skip shadow casting on floor/pads & high non-playable trim for mobile performance
       const isFloor = name === "Arena_Floor" || name.startsWith("Floor_");
       const isHighTrim =
         name.startsWith("WallLouver_") ||
@@ -299,12 +315,19 @@ export class ArenaWorld {
         name.startsWith("Bastion_Cap_") ||
         name.startsWith("Bastion_Mast_") ||
         name.startsWith("Bastion_Beacon_");
-      obj.castShadow = !isFloor && !isHighTrim && !name.includes("Glow");
-      obj.receiveShadow = true;
+      const castShadow = !isFloor && !isHighTrim && !name.includes("Glow");
 
-      // Add comic-book ink edges on structural & cover props
+      const worldMat = obj.matrixWorld.clone();
+      const matSig = getMaterialSignature(origMat, `cs${castShadow ? 1 : 0}`);
+      let bucket = buckets.get(matSig);
+      if (!bucket) {
+        bucket = { origMat, castShadow, parts: [] };
+        buckets.set(matSig, bucket);
+      }
+      bucket.parts.push({ geo: obj.geometry, matrix: worldMat });
+
       if (!name.includes("Glow") && !name.startsWith("WallLight_")) {
-        addInkEdges(obj, isFloor ? 45 : 26);
+        edgeParts.push({ geo: obj.geometry, matrix: worldMat, threshold: isFloor ? 45 : 26 });
       }
 
       // Do not collide with decorative glow pads or high/unreachable cosmetic trim
@@ -316,8 +339,6 @@ export class ArenaWorld {
         name.startsWith("Bastion_Mast_") ||
         name.startsWith("Bastion_Beacon_");
       if (isNonSolid) return;
-
-      this.collidableMeshes.push(obj);
 
       const geom = obj.geometry;
       const pos = geom.attributes.position;
@@ -348,6 +369,8 @@ export class ArenaWorld {
           a: a.clone(),
           b: b.clone(),
           c: c.clone(),
+          e1: ab.clone(),
+          e2: ac.clone(),
           normal,
           minX,
           maxX,
@@ -379,6 +402,41 @@ export class ArenaWorld {
         }
       }
     });
+
+    // Replace raw GLB meshes & individual edge objects with merged material buckets + 1 edge draw call
+    const mergedGroup = new THREE.Group();
+    mergedGroup.name = "ArenaStaticMerged";
+
+    for (const bucket of buckets.values()) {
+      const mergedGeo = mergeStaticGeometries(bucket.parts);
+      const mesh = new THREE.Mesh(mergedGeo, toToonMaterial(bucket.origMat));
+      mesh.castShadow = bucket.castShadow;
+      mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      mergedGroup.add(mesh);
+      this.collidableMeshes.push(mesh);
+    }
+
+    if (edgeParts.length > 0) {
+      const mergedEdges = new THREE.LineSegments(mergeStaticEdges(edgeParts), getInkEdgeMaterial());
+      mergedEdges.name = "Arena_MergedInkEdges";
+      mergedEdges.renderOrder = 1;
+      mergedEdges.matrixAutoUpdate = false;
+      mergedEdges.updateMatrix();
+      mergedGroup.add(mergedEdges);
+    }
+
+    this.scene.remove(this.root);
+    for (const obj of oldMeshes) {
+      obj.geometry?.dispose?.();
+      obj.material?.dispose?.();
+    }
+    this.root = mergedGroup;
+    this.scene.add(this.root);
+
+    this._triStamp = new Uint32Array(this.triangles.length);
+    this._stampId = 0;
   }
 
   _toYUp([x, y, z]) {
@@ -397,59 +455,86 @@ export class ArenaWorld {
       this.spawns.push({ name: sp.name, position: pos, yaw });
     }
 
-    // Create floating animated pickup meshes
+    // Create floating animated pickup meshes with shared geometries & materials per kind
     const colors = {
       heavy_weapon: 0xffa61f,
       armor: 0x3b82f6,
       health: 0x22c55e,
     };
 
+    const gradMap = getToonGradientMap();
+    const edgeMat = getInkEdgeMaterial();
+    const healthGeoV = new THREE.BoxGeometry(0.16, 0.44, 0.14);
+    const healthGeoH = new THREE.BoxGeometry(0.44, 0.16, 0.14);
+    const healthEdgeV = new THREE.EdgesGeometry(healthGeoV, 25);
+    const healthEdgeH = new THREE.EdgesGeometry(healthGeoH, 25);
+    const armorGeo = new THREE.OctahedronGeometry(0.26, 0);
+    const armorEdge = new THREE.EdgesGeometry(armorGeo, 20);
+    const heavyGeo = new THREE.BoxGeometry(0.38, 0.28, 0.38);
+    const heavyEdge = new THREE.EdgesGeometry(heavyGeo, 25);
+    const ringGeo = new THREE.TorusGeometry(0.42, 0.025, 8, 24);
+    const beaconGeo = new THREE.CylinderGeometry(0.18, 0.36, 1.35, 10, 1, true);
+
+    const kindCache = {};
+    const getKindAssets = (kind) => {
+      if (!kindCache[kind]) {
+        const color = colors[kind] ?? 0xffffff;
+        kindCache[kind] = {
+          pkMat: new THREE.MeshToonMaterial({
+            color,
+            emissive: color,
+            emissiveIntensity: 0.65,
+            gradientMap: gradMap,
+          }),
+          ringMat: new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.65 }),
+          beaconMat: new THREE.MeshBasicMaterial({
+            color,
+            transparent: true,
+            opacity: 0.14,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+        };
+      }
+      return kindCache[kind];
+    };
+
     for (const pk of this.spec.markers.pickups) {
       const pos = this._toYUp(pk.position);
-      const color = colors[pk.kind] ?? 0xffffff;
+      const { pkMat, ringMat, beaconMat } = getKindAssets(pk.kind);
 
       const group = new THREE.Group();
       group.position.copy(pos).add(new THREE.Vector3(0, 0.52, 0));
 
       let core;
-      const pkMat = new THREE.MeshToonMaterial({
-        color,
-        emissive: color,
-        emissiveIntensity: 0.65,
-        gradientMap: getToonGradientMap(),
-      });
       if (pk.kind === "health") {
         core = new THREE.Group();
-        const v = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.44, 0.14), pkMat);
-        const h = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.16, 0.14), pkMat);
-        addInkEdges(v, 25);
-        addInkEdges(h, 25);
+        const v = new THREE.Mesh(healthGeoV, pkMat);
+        const h = new THREE.Mesh(healthGeoH, pkMat);
+        const lv = new THREE.LineSegments(healthEdgeV, edgeMat);
+        lv.renderOrder = 1;
+        v.add(lv);
+        const lh = new THREE.LineSegments(healthEdgeH, edgeMat);
+        lh.renderOrder = 1;
+        h.add(lh);
         core.add(v, h);
       } else if (pk.kind === "armor") {
-        core = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), pkMat);
-        addInkEdges(core, 20);
+        core = new THREE.Mesh(armorGeo, pkMat);
+        const l = new THREE.LineSegments(armorEdge, edgeMat);
+        l.renderOrder = 1;
+        core.add(l);
       } else {
-        core = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.28, 0.38), pkMat);
-        addInkEdges(core, 25);
+        core = new THREE.Mesh(heavyGeo, pkMat);
+        const l = new THREE.LineSegments(heavyEdge, edgeMat);
+        l.renderOrder = 1;
+        core.add(l);
       }
 
-      const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(0.42, 0.025, 8, 24),
-        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.65 })
-      );
+      const ring = new THREE.Mesh(ringGeo, ringMat);
       ring.rotation.x = Math.PI / 2;
       ring.position.y = -0.38;
 
-      const beacon = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.18, 0.36, 1.35, 10, 1, true),
-        new THREE.MeshBasicMaterial({
-          color,
-          transparent: true,
-          opacity: 0.14,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        })
-      );
+      const beacon = new THREE.Mesh(beaconGeo, beaconMat);
       beacon.position.y = 0.25;
 
       group.add(core, ring, beacon);
@@ -790,9 +875,21 @@ export class ArenaWorld {
     if (this.skyMat) {
       this.skyMat.uniforms.uTime.value = time;
     }
+    const cd = this._cloudDummy;
     for (const c of this.clouds) {
-      c.group.position.x += c.speed * dt;
-      if (c.group.position.x > 62) c.group.position.x = -62;
+      c.x += c.speed * dt;
+      if (c.x > 62) c.x = -62;
+      cd.position.set(c.x, c.y, c.z);
+      cd.rotation.set(0, c.rotY, 0);
+      cd.scale.setScalar(c.scale);
+      cd.updateMatrix();
+      const batch = this.cloudMeshes[c.layoutIdx];
+      batch.puffInst.setMatrixAt(c.instanceIdx, cd.matrix);
+      batch.outlineInst.setMatrixAt(c.instanceIdx, cd.matrix);
+    }
+    for (const batch of this.cloudMeshes) {
+      batch.puffInst.instanceMatrix.needsUpdate = true;
+      batch.outlineInst.instanceMatrix.needsUpdate = true;
     }
     for (const b of this.banners) {
       b.group.rotation.x = -(0.055 + Math.sin(time * 2.1 + b.phase) * 0.04);
@@ -820,27 +917,45 @@ export class ArenaWorld {
     }
   }
 
-  _getCandidateTriangles(minX, maxX, minZ, maxZ) {
+  _nextStamp() {
+    this._stampId = (this._stampId + 1) >>> 0;
+    if (this._stampId === 0) {
+      this._triStamp.fill(0);
+      this._stampId = 1;
+    }
+    return this._stampId;
+  }
+
+  _queryTriangles(minX, maxX, minZ, maxZ) {
     const cx0 = Math.max(0, Math.floor((minX - this.gridMin) / this.cellSize));
     const cx1 = Math.min(this.gridDim - 1, Math.floor((maxX - this.gridMin) / this.cellSize));
     const cz0 = Math.max(0, Math.floor((minZ - this.gridMin) / this.cellSize));
     const cz1 = Math.min(this.gridDim - 1, Math.floor((maxZ - this.gridMin) / this.cellSize));
 
-    const seen = new Set();
-    const out = [];
+    const stamp = this._nextStamp();
+    const stamps = this._triStamp;
+    const buf = this._candBuf;
+    let count = 0;
+
     for (let cz = cz0; cz <= cz1; cz++) {
+      const rowOff = cz * this.gridDim;
       for (let cx = cx0; cx <= cx1; cx++) {
-        const cell = this.grid[cz * this.gridDim + cx];
+        const cell = this.grid[rowOff + cx];
         for (let i = 0; i < cell.length; i++) {
           const ti = cell[i];
-          if (!seen.has(ti)) {
-            seen.add(ti);
-            out.push(this.triangles[ti]);
+          if (stamps[ti] !== stamp) {
+            stamps[ti] = stamp;
+            buf[count++] = this.triangles[ti];
           }
         }
       }
     }
-    return out;
+    return count;
+  }
+
+  _getCandidateTriangles(minX, maxX, minZ, maxZ) {
+    const count = this._queryTriangles(minX, maxX, minZ, maxZ);
+    return this._candBuf.slice(0, count);
   }
 
   /**
@@ -913,7 +1028,14 @@ export class ArenaWorld {
     const lowY = Math.min(stepHeight + radius, Math.max(radius, height - radius));
     const headY = Math.max(lowY, height - radius);
     const midY = (lowY + headY) * 0.5;
-    const yOffsets = [lowY, midY, headY];
+    const yOffsets = this._yOffsets;
+    yOffsets[0] = lowY;
+    yOffsets[1] = midY;
+    yOffsets[2] = headY;
+
+    const tris = this._candBuf;
+    const closest = this._closest;
+    const sphereCenter = this._sphereCenter;
 
     for (let s = 0; s < substeps; s++) {
       pos.x += vel.x * subDt;
@@ -924,24 +1046,23 @@ export class ArenaWorld {
       pos.x = Math.max(-15.7, Math.min(15.7, pos.x));
       pos.z = Math.max(-15.7, Math.min(15.7, pos.z));
 
-      const tris = this._getCandidateTriangles(
+      const triCount = this._queryTriangles(
         pos.x - radius - 0.1,
         pos.x + radius + 0.1,
         pos.z - radius - 0.1,
         pos.z + radius + 0.1
       );
 
-      const closest = new THREE.Vector3();
-      const sphereCenter = new THREE.Vector3();
-
       // 1. Resolve walls/sides first (using sphere-chord horizontal separation)
       for (let iter = 0; iter < 2; iter++) {
-        for (const tri of tris) {
+        for (let ti = 0; ti < triCount; ti++) {
+          const tri = tris[ti];
           if (tri.maxY < pos.y - 0.05 || tri.minY > pos.y + height + 0.05) continue;
           // Skip walkable floors & overhead ceilings in wall pass
           if (Math.abs(tri.normal.y) > 0.60) continue;
 
-          for (const yo of yOffsets) {
+          for (let oi = 0; oi < 3; oi++) {
+            const yo = yOffsets[oi];
             sphereCenter.set(pos.x, pos.y + yo, pos.z);
             this._closestPointOnTri(sphereCenter, tri.a, tri.b, tri.c, closest);
             const dx = sphereCenter.x - closest.x;
@@ -971,7 +1092,8 @@ export class ArenaWorld {
       let floorSteel = false;
       let ceilY = Infinity;
 
-      for (const tri of tris) {
+      for (let ti = 0; ti < triCount; ti++) {
+        const tri = tris[ti];
         if (tri.maxX < pos.x - radius || tri.minX > pos.x + radius) continue;
         if (tri.maxZ < pos.z - radius || tri.minZ > pos.z + radius) continue;
 
@@ -1028,7 +1150,9 @@ export class ArenaWorld {
       grounded = true;
     }
 
-    return { grounded, onSteel };
+    this._moveRes.grounded = grounded;
+    this._moveRes.onSteel = onSteel;
+    return this._moveRes;
   }
 
   /**
@@ -1038,23 +1162,26 @@ export class ArenaWorld {
     pos.x = Math.max(-15.9, Math.min(15.9, pos.x));
     pos.z = Math.max(-15.9, Math.min(15.9, pos.z));
 
-    const tris = this._getCandidateTriangles(
+    const triCount = this._queryTriangles(
       pos.x - radius - 0.1,
       pos.x + radius + 0.1,
       pos.z - radius - 0.1,
       pos.z + radius + 0.1
     );
-    const closest = new THREE.Vector3();
+    const tris = this._candBuf;
+    const closest = this._closest;
+    const r2 = radius * radius;
     let hit = false;
 
-    for (const tri of tris) {
+    for (let ti = 0; ti < triCount; ti++) {
+      const tri = tris[ti];
       if (tri.maxY < pos.y - radius - 0.05 || tri.minY > pos.y + radius + 0.05) continue;
       this._closestPointOnTri(pos, tri.a, tri.b, tri.c, closest);
       const dx = pos.x - closest.x;
       const dy = pos.y - closest.y;
       const dz = pos.z - closest.z;
       const d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 < radius * radius && d2 > 1e-10) {
+      if (d2 < r2 && d2 > 1e-10) {
         const d = Math.sqrt(d2);
         const nx = dx / d;
         const ny = dy / d;
@@ -1092,44 +1219,132 @@ export class ArenaWorld {
   }
 
   /**
-   * Fast ray-triangle intersection against the arena spatial grid.
+   * Fast 2D DDA ray-triangle intersection against the arena spatial grid.
    */
   raycast(origin, dir, maxDist = 80) {
-    const endX = origin.x + dir.x * maxDist;
-    const endZ = origin.z + dir.z * maxDist;
-    const minX = Math.min(origin.x, endX) - 0.5;
-    const maxX = Math.max(origin.x, endX) + 0.5;
-    const minZ = Math.min(origin.z, endZ) - 0.5;
-    const maxZ = Math.max(origin.z, endZ) + 0.5;
+    const ox = origin.x;
+    const oy = origin.y;
+    const oz = origin.z;
+    const dx = dir.x;
+    const dy = dir.y;
+    const dz = dir.z;
 
-    const tris = this._getCandidateTriangles(minX, maxX, minZ, maxZ);
+    const rayMinY = Math.min(oy, oy + dy * maxDist) - 0.05;
+    const rayMaxY = Math.max(oy, oy + dy * maxDist) + 0.05;
+
+    const gMin = this.gridMin;
+    const gSize = this.cellSize;
+    const gDim = this.gridDim;
+    const gMax = gMin + gDim * gSize;
+
+    // Clip 2D XZ ray segment [0, maxDist] to grid bounds [gMin, gMax]^2
+    let tEnter = 0;
+    let tExit = maxDist;
+    if (Math.abs(dx) < 1e-8) {
+      if (ox < gMin || ox > gMax) return null;
+    } else {
+      const invDx = 1.0 / dx;
+      let tx1 = (gMin - ox) * invDx;
+      let tx2 = (gMax - ox) * invDx;
+      if (tx1 > tx2) {
+        const tmp = tx1;
+        tx1 = tx2;
+        tx2 = tmp;
+      }
+      tEnter = Math.max(tEnter, tx1);
+      tExit = Math.min(tExit, tx2);
+      if (tEnter > tExit) return null;
+    }
+    if (Math.abs(dz) < 1e-8) {
+      if (oz < gMin || oz > gMax) return null;
+    } else {
+      const invDz = 1.0 / dz;
+      let tz1 = (gMin - oz) * invDz;
+      let tz2 = (gMax - oz) * invDz;
+      if (tz1 > tz2) {
+        const tmp = tz1;
+        tz1 = tz2;
+        tz2 = tmp;
+      }
+      tEnter = Math.max(tEnter, tz1);
+      tExit = Math.min(tExit, tz2);
+      if (tEnter > tExit) return null;
+    }
+
+    const startT = Math.max(0, tEnter);
+    const startX = ox + dx * startT;
+    const startZ = oz + dz * startT;
+
+    let cx = Math.max(0, Math.min(gDim - 1, Math.floor((startX - gMin) / gSize)));
+    let cz = Math.max(0, Math.min(gDim - 1, Math.floor((startZ - gMin) / gSize)));
+
+    const stepX = dx > 1e-8 ? 1 : dx < -1e-8 ? -1 : 0;
+    const stepZ = dz > 1e-8 ? 1 : dz < -1e-8 ? -1 : 0;
+    const tDeltaX = stepX !== 0 ? Math.abs(gSize / dx) : Infinity;
+    const tDeltaZ = stepZ !== 0 ? Math.abs(gSize / dz) : Infinity;
+
+    let tMaxX = Infinity;
+    if (stepX > 0) {
+      tMaxX = startT + ((gMin + (cx + 1) * gSize) - startX) / dx;
+    } else if (stepX < 0) {
+      tMaxX = startT + ((gMin + cx * gSize) - startX) / dx;
+    }
+
+    let tMaxZ = Infinity;
+    if (stepZ > 0) {
+      tMaxZ = startT + ((gMin + (cz + 1) * gSize) - startZ) / dz;
+    } else if (stepZ < 0) {
+      tMaxZ = startT + ((gMin + cz * gSize) - startZ) / dz;
+    }
+
+    const stamp = this._nextStamp();
+    const stamps = this._triStamp;
+    const triangles = this.triangles;
+    const h = this._h;
+    const s = this._s;
+    const q = this._q;
+
     let bestT = maxDist;
     let bestHit = null;
+    let curT = startT;
 
-    const e1 = new THREE.Vector3();
-    const e2 = new THREE.Vector3();
-    const h = new THREE.Vector3();
-    const s = new THREE.Vector3();
-    const q = new THREE.Vector3();
+    while (cx >= 0 && cx < gDim && cz >= 0 && cz < gDim && curT <= tExit && curT <= bestT) {
+      const cell = this.grid[cz * gDim + cx];
+      for (let i = 0; i < cell.length; i++) {
+        const ti = cell[i];
+        if (stamps[ti] === stamp) continue;
+        stamps[ti] = stamp;
 
-    for (const tri of tris) {
-      // Backface / fast AABB skip
-      e1.subVectors(tri.b, tri.a);
-      e2.subVectors(tri.c, tri.a);
-      h.crossVectors(dir, e2);
-      const a = e1.dot(h);
-      if (a > -1e-6 && a < 1e-6) continue;
-      const f = 1.0 / a;
-      s.subVectors(origin, tri.a);
-      const u = f * s.dot(h);
-      if (u < 0 || u > 1) continue;
-      q.crossVectors(s, e1);
-      const v = f * dir.dot(q);
-      if (v < 0 || u + v > 1) continue;
-      const t = f * e2.dot(q);
-      if (t > 0.02 && t < bestT) {
-        bestT = t;
-        bestHit = tri;
+        const tri = triangles[ti];
+        if (tri.maxY < rayMinY || tri.minY > rayMaxY) continue;
+
+        const e1 = tri.e1;
+        const e2 = tri.e2;
+        h.crossVectors(dir, e2);
+        const a = e1.dot(h);
+        if (a > -1e-6 && a < 1e-6) continue;
+        const f = 1.0 / a;
+        s.subVectors(origin, tri.a);
+        const u = f * s.dot(h);
+        if (u < 0 || u > 1) continue;
+        q.crossVectors(s, e1);
+        const v = f * dir.dot(q);
+        if (v < 0 || u + v > 1) continue;
+        const t = f * e2.dot(q);
+        if (t > 0.02 && t < bestT) {
+          bestT = t;
+          bestHit = tri;
+        }
+      }
+
+      if (tMaxX < tMaxZ) {
+        curT = tMaxX;
+        tMaxX += tDeltaX;
+        cx += stepX;
+      } else {
+        curT = tMaxZ;
+        tMaxZ += tDeltaZ;
+        cz += stepZ;
       }
     }
 

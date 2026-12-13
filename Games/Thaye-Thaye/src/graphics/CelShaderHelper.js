@@ -65,7 +65,7 @@ export function addInkEdges(mesh, thresholdAngle = 24) {
   mesh.add(lines);
 }
 
-function buildSmoothOutlineGeometry(srcGeo) {
+export function buildSmoothOutlineGeometry(srcGeo) {
   const geo = srcGeo.clone();
   geo.clearGroups();
   const pos = geo.attributes.position;
@@ -99,15 +99,10 @@ function buildSmoothOutlineGeometry(srcGeo) {
   return geo;
 }
 
-/**
- * Adds a view-space extruded BackSide ink outline SkinnedMesh sharing the character's skeleton.
- */
-export function addSkinnedInkOutline(skinnedMesh, outlineWidth = 0.0065) {
+export function getSkinnedOutlineMaterial(outlineWidth = 0.0055) {
   if (!sharedSkinnedOutlineMat) {
-    sharedSkinnedOutlineMat = new THREE.MeshToonMaterial({
-      color: 0x000000,
-      emissive: 0x0a0d14,
-      emissiveIntensity: 1.0,
+    sharedSkinnedOutlineMat = new THREE.MeshBasicMaterial({
+      color: 0x0a0d14,
       side: THREE.BackSide,
     });
     sharedSkinnedOutlineMat.onBeforeCompile = (shader) => {
@@ -127,13 +122,21 @@ export function addSkinnedInkOutline(skinnedMesh, outlineWidth = 0.0065) {
         );
     };
   }
+  return sharedSkinnedOutlineMat;
+}
+
+/**
+ * Adds a view-space extruded BackSide ink outline SkinnedMesh sharing the character's skeleton.
+ */
+export function addSkinnedInkOutline(skinnedMesh, outlineWidth = 0.0065) {
+  const mat = getSkinnedOutlineMaterial(outlineWidth);
 
   let outlineGeo = outlineGeoCache.get(skinnedMesh.geometry);
   if (!outlineGeo) {
     outlineGeo = buildSmoothOutlineGeometry(skinnedMesh.geometry);
     outlineGeoCache.set(skinnedMesh.geometry, outlineGeo);
   }
-  const outlineMesh = new THREE.SkinnedMesh(outlineGeo, sharedSkinnedOutlineMat);
+  const outlineMesh = new THREE.SkinnedMesh(outlineGeo, mat);
   outlineMesh.name = `${skinnedMesh.name}_Outline`;
   outlineMesh.position.copy(skinnedMesh.position);
   outlineMesh.quaternion.copy(skinnedMesh.quaternion);
@@ -146,4 +149,127 @@ export function addSkinnedInkOutline(skinnedMesh, outlineWidth = 0.0065) {
     skinnedMesh.parent.add(outlineMesh);
   }
   return outlineMesh;
+}
+
+/**
+ * Merges an array of `{ geo, matrix }` static meshes into a single non-indexed BufferGeometry,
+ * preserving correct winding order under negative-determinant transforms.
+ */
+export function mergeStaticGeometries(parts) {
+  const expanded = [];
+  let totalVerts = 0;
+  const v = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  const normMat = new THREE.Matrix3();
+
+  for (const { geo, matrix } of parts) {
+    const pos = geo.attributes.position;
+    const norm = geo.attributes.normal;
+    const idx = geo.index;
+    const count = idx ? idx.count : pos.count;
+    const pArr = new Float32Array(count * 3);
+    const nArr = new Float32Array(count * 3);
+    const flipWinding = matrix.determinant() < 0;
+    normMat.getNormalMatrix(matrix);
+
+    if (flipWinding) {
+      for (let i = 0; i < count; i += 3) {
+        const srcIndices = [
+          idx ? idx.getX(i) : i,
+          idx ? idx.getX(i + 2) : i + 2,
+          idx ? idx.getX(i + 1) : i + 1,
+        ];
+        for (let k = 0; k < 3; k++) {
+          const vi = srcIndices[k];
+          const dst = i + k;
+          v.fromBufferAttribute(pos, vi).applyMatrix4(matrix);
+          pArr[dst * 3] = v.x;
+          pArr[dst * 3 + 1] = v.y;
+          pArr[dst * 3 + 2] = v.z;
+          if (norm) {
+            n.fromBufferAttribute(norm, vi).applyMatrix3(normMat).normalize();
+            nArr[dst * 3] = n.x;
+            nArr[dst * 3 + 1] = n.y;
+            nArr[dst * 3 + 2] = n.z;
+          }
+        }
+      }
+    } else {
+      for (let i = 0; i < count; i++) {
+        const vi = idx ? idx.getX(i) : i;
+        v.fromBufferAttribute(pos, vi).applyMatrix4(matrix);
+        pArr[i * 3] = v.x;
+        pArr[i * 3 + 1] = v.y;
+        pArr[i * 3 + 2] = v.z;
+        if (norm) {
+          n.fromBufferAttribute(norm, vi).applyMatrix3(normMat).normalize();
+          nArr[i * 3] = n.x;
+          nArr[i * 3 + 1] = n.y;
+          nArr[i * 3 + 2] = n.z;
+        }
+      }
+    }
+    expanded.push({ pArr, nArr, count });
+    totalVerts += count;
+  }
+
+  const outPos = new Float32Array(totalVerts * 3);
+  const outNorm = new Float32Array(totalVerts * 3);
+  let off = 0;
+  for (const e of expanded) {
+    outPos.set(e.pArr, off);
+    outNorm.set(e.nArr, off);
+    off += e.count * 3;
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute("position", new THREE.BufferAttribute(outPos, 3));
+  merged.setAttribute("normal", new THREE.BufferAttribute(outNorm, 3));
+  return merged;
+}
+
+/**
+ * Merges transformed EdgesGeometry vertex buffers from `{ geo, matrix, threshold }` parts
+ * into a single LineSegments BufferGeometry.
+ */
+export function mergeStaticEdges(parts) {
+  const chunks = [];
+  let totalFloats = 0;
+  const v = new THREE.Vector3();
+
+  for (const { geo, matrix, threshold = 26 } of parts) {
+    const eGeo = new THREE.EdgesGeometry(geo, threshold);
+    const pos = eGeo.attributes.position;
+    if (pos && pos.count > 0) {
+      const arr = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(matrix);
+        arr[i * 3] = v.x;
+        arr[i * 3 + 1] = v.y;
+        arr[i * 3 + 2] = v.z;
+      }
+      chunks.push(arr);
+      totalFloats += arr.length;
+    }
+    eGeo.dispose();
+  }
+
+  const out = new Float32Array(totalFloats);
+  let off = 0;
+  for (const arr of chunks) {
+    out.set(arr, off);
+    off += arr.length;
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute("position", new THREE.BufferAttribute(out, 3));
+  return merged;
+}
+
+export function getMaterialSignature(mat, extraKey = "") {
+  const c = mat?.color ? mat.color.getHexString() : "cccccc";
+  const em = (mat?.emissiveIntensity ?? 1.0) > 0.01 && mat?.emissive ? mat.emissive.getHexString() : "000000";
+  const ei = em !== "000000" ? (mat?.emissiveIntensity ?? 1.0).toFixed(2) : "0";
+  const op = (mat?.opacity ?? 1.0).toFixed(2);
+  const tr = mat?.transparent ? "1" : "0";
+  const sd = mat?.side ?? THREE.FrontSide;
+  return `${c}_${em}_${ei}_${op}_${tr}_${sd}_${extraKey}`;
 }

@@ -9,6 +9,37 @@ import { ProceduralAnimator } from "../characters/ProceduralAnimator.js";
 
 const BOT_NAMES = ["ARJUN", "ROHAN", "KABIR", "VIKRAM"];
 
+const _upVec = new THREE.Vector3(0, 1, 0);
+const _losHead = new THREE.Vector3();
+const _losDir = new THREE.Vector3();
+const _menuTargetPos = new THREE.Vector3();
+const _menuTargetLook = new THREE.Vector3();
+
+const _touchPt = new THREE.Vector3();
+const _touchToBot = new THREE.Vector3();
+const _touchEye = new THREE.Vector3();
+const _touchDelta = new THREE.Vector3();
+
+const _aimCamPos = new THREE.Vector3();
+const _aimCamDir = new THREE.Vector3();
+const _aimOrigin = new THREE.Vector3();
+const _aimRayStart = new THREE.Vector3();
+const _aimOutOrigin = new THREE.Vector3();
+const _aimOutDir = new THREE.Vector3();
+
+const _plCeilOrig = new THREE.Vector3();
+const _plFwd = new THREE.Vector3();
+const _plRight = new THREE.Vector3();
+const _plWish = new THREE.Vector3();
+const _tpsEuler = new THREE.Euler(0, 0, 0, "YXZ");
+const _tpsQCam = new THREE.Quaternion();
+const _tpsCamFwd = new THREE.Vector3();
+const _tpsCamRight = new THREE.Vector3();
+const _tpsCamUp = new THREE.Vector3();
+const _tpsPivot = new THREE.Vector3();
+const _tpsShoulderPivot = new THREE.Vector3();
+const _tpsBackDir = new THREE.Vector3();
+
 export class GameEngine {
   constructor(canvas, sound, ui, isTouchMode = false) {
     this.canvas = canvas;
@@ -100,6 +131,19 @@ export class GameEngine {
     this.scoreboardToggled = false;
     this._resetTouchUI = null;
 
+    this._frameId = 0;
+    this._touchAimCacheFrame = -1;
+    this._touchAimCacheCos = 0;
+    this._touchAimCacheRange = 0;
+    this._touchAimCacheRes = null;
+    this._touchAimTargetObj = {
+      combatant: null,
+      aimPt: new THREE.Vector3(),
+      dirTo: new THREE.Vector3(),
+      dist: 0,
+      dot: 0,
+    };
+
     this._bindEvents();
   }
 
@@ -113,6 +157,7 @@ export class GameEngine {
     this.ragdolls = new RagdollSystem(this.scene, this.arena, this.charFactory);
     this.state = "menu";
     this._buildMenuPreview();
+    this.renderer.compile(this.scene, this.camera);
     this.ui.onAssetsReady();
     this._loop();
   }
@@ -1035,22 +1080,31 @@ export class GameEngine {
   _getTouchAimTarget(maxAngleCos = 0.984, maxRange = 28) {
     const p = this.player;
     if (!p || !p.alive) return null;
+    if (
+      this._touchAimCacheFrame === this._frameId &&
+      this._touchAimCacheCos === maxAngleCos &&
+      this._touchAimCacheRange === maxRange
+    ) {
+      return this._touchAimCacheRes;
+    }
+
     const { origin, dir } = this._getPlayerAimRay();
     let bestTarget = null;
     let bestDot = maxAngleCos;
+    let bestDist = 0;
 
     for (const other of this.combatants) {
       if (other === p || !other.alive) continue;
       const drop = other.getStanceDrop();
-      const aimPt = new THREE.Vector3(
+      _touchPt.set(
         other.pos.x,
         other.pos.y + 1.24 - (other.crouchAlpha || 0) * 0.38 - drop,
         other.pos.z
       );
-      const toBot = aimPt.clone().sub(origin);
-      const dist = toBot.length();
+      _touchToBot.subVectors(_touchPt, origin);
+      const dist = _touchToBot.length();
       if (dist > maxRange || dist < 0.8) continue;
-      const dirTo = toBot.divideScalar(dist);
+      const dirTo = _touchToBot.divideScalar(dist);
       const dot = dir.dot(dirTo);
       if (dot < bestDot) continue;
 
@@ -1058,9 +1112,21 @@ export class GameEngine {
       if (wall && wall.distance < dist - 0.25) continue;
 
       bestDot = dot;
-      bestTarget = { combatant: other, aimPt, dirTo, dist, dot };
+      bestDist = dist;
+      bestTarget = other;
+      this._touchAimTargetObj.combatant = other;
+      this._touchAimTargetObj.aimPt.copy(_touchPt);
+      this._touchAimTargetObj.dirTo.copy(dirTo);
+      this._touchAimTargetObj.dist = bestDist;
+      this._touchAimTargetObj.dot = bestDot;
     }
-    return bestTarget;
+
+    const res = bestTarget ? this._touchAimTargetObj : null;
+    this._touchAimCacheFrame = this._frameId;
+    this._touchAimCacheCos = maxAngleCos;
+    this._touchAimCacheRange = maxRange;
+    this._touchAimCacheRes = res;
+    return res;
   }
 
   _applyTouchLook(dx, dy) {
@@ -1084,11 +1150,11 @@ export class GameEngine {
     if (!target) return;
 
     const eyeHeight = Math.max(0.45, 1.60 - p.crouchAlpha * 0.58 - p.getStanceDrop());
-    const eye = new THREE.Vector3(p.pos.x, p.pos.y + eyeHeight, p.pos.z);
-    const delta = target.aimPt.clone().sub(eye);
-    const horizDist = Math.max(0.01, Math.hypot(delta.x, delta.z));
-    const desiredYaw = Math.atan2(-delta.x, -delta.z);
-    const desiredPitch = THREE.MathUtils.clamp(Math.atan2(delta.y, horizDist), -1.42, 1.42);
+    _touchEye.set(p.pos.x, p.pos.y + eyeHeight, p.pos.z);
+    _touchDelta.subVectors(target.aimPt, _touchEye);
+    const horizDist = Math.max(0.01, Math.hypot(_touchDelta.x, _touchDelta.z));
+    const desiredYaw = Math.atan2(-_touchDelta.x, -_touchDelta.z);
+    const desiredPitch = THREE.MathUtils.clamp(Math.atan2(_touchDelta.y, horizDist), -1.42, 1.42);
 
     let yawDiff = desiredYaw - p.yaw;
     while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
@@ -1145,18 +1211,18 @@ export class GameEngine {
     const p = this.player;
     if (!this.thirdPerson) {
       return {
-        origin: this.camera.position.clone(),
-        dir: new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize(),
+        origin: _aimOutOrigin.copy(this.camera.position),
+        dir: _aimOutDir.set(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize(),
       };
     }
 
     const eyeHeight = Math.max(0.45, 1.60 - p.crouchAlpha * 0.58 - p.getStanceDrop());
-    const origin = new THREE.Vector3(p.pos.x, p.pos.y + eyeHeight, p.pos.z);
-    const camOrigin = this.camera.position.clone();
-    const camDir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
+    const origin = _aimOrigin.set(p.pos.x, p.pos.y + eyeHeight, p.pos.z);
+    const camOrigin = _aimCamPos.copy(this.camera.position);
+    const camDir = _aimCamDir.set(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
     const actualCamDist = this.tpsActualDist ?? this.tpsCamDist;
     const minOffset = Math.max(0.35, actualCamDist * 0.85);
-    const rayStart = camOrigin.clone().addScaledVector(camDir, minOffset);
+    const rayStart = _aimRayStart.copy(camOrigin).addScaledVector(camDir, minOffset);
 
     const wallHit = this.arena.raycast(rayStart, camDir, 80);
     let bestDist = wallHit ? wallHit.distance : 80;
@@ -1167,8 +1233,8 @@ export class GameEngine {
     }
 
     const aimPoint = rayStart.addScaledVector(camDir, bestDist);
-    const dir = aimPoint.sub(origin).normalize();
-    return { origin, dir };
+    const dir = _aimOutDir.subVectors(aimPoint, origin).normalize();
+    return { origin: _aimOutOrigin.copy(origin), dir };
   }
 
   _tryPlayerFire(isClick) {
@@ -2089,11 +2155,8 @@ export class GameEngine {
     const shiftHeld = !blockInput && !!(this.keys["ShiftLeft"] || this.keys["ShiftRight"]);
     let wantCrouch = !blockInput && !crippled && (!!this.keys["KeyC"] || (this.isTouchMode && this.touchCrouch));
     if (!crippled && !wantCrouch && p.crouchAlpha > 0.04) {
-      const ceilCheck = this.arena.raycast(
-        new THREE.Vector3(p.pos.x, p.pos.y + 0.9, p.pos.z),
-        new THREE.Vector3(0, 1, 0),
-        1.05
-      );
+      _plCeilOrig.set(p.pos.x, p.pos.y + 0.9, p.pos.z);
+      const ceilCheck = this.arena.raycast(_plCeilOrig, _upVec, 1.05);
       if (ceilCheck && ceilCheck.distance < 0.96) {
         wantCrouch = true;
       }
@@ -2114,9 +2177,9 @@ export class GameEngine {
     const legMult = bothLegsLost ? 0 : crippled ? 0.40 : 1.0;
     const maxSpeed = baseSpeed * knifeBoost * legMult;
 
-    const fwd = new THREE.Vector3(-Math.sin(p.yaw), 0, -Math.cos(p.yaw));
-    const right = new THREE.Vector3(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
-    const wishDir = new THREE.Vector3().addScaledVector(fwd, fwdInput).addScaledVector(right, rightInput);
+    _plFwd.set(-Math.sin(p.yaw), 0, -Math.cos(p.yaw));
+    _plRight.set(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
+    const wishDir = _plWish.set(0, 0, 0).addScaledVector(_plFwd, fwdInput).addScaledVector(_plRight, rightInput);
     if (this.isTouchMode) {
       const len = wishDir.length();
       if (len > 1) wishDir.divideScalar(len);
@@ -2200,12 +2263,12 @@ export class GameEngine {
       this.tpsAdsAlpha = THREE.MathUtils.lerp(this.tpsAdsAlpha, targetTpsAds, Math.min(1, dt * 14));
 
       const tpsPitch = THREE.MathUtils.clamp(camPitch, -1.28, 1.28);
-      const qCam = new THREE.Quaternion().setFromEuler(new THREE.Euler(tpsPitch, camYaw, 0, "YXZ"));
-      const camFwd = new THREE.Vector3(0, 0, -1).applyQuaternion(qCam);
-      const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(qCam);
-      const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(qCam);
+      _tpsQCam.setFromEuler(_tpsEuler.set(tpsPitch, camYaw, 0, "YXZ"));
+      const camFwd = _tpsCamFwd.set(0, 0, -1).applyQuaternion(_tpsQCam);
+      const camRight = _tpsCamRight.set(1, 0, 0).applyQuaternion(_tpsQCam);
+      const camUp = _tpsCamUp.set(0, 1, 0).applyQuaternion(_tpsQCam);
 
-      const pivot = new THREE.Vector3(p.pos.x, p.pos.y + eyeHeight + bob * 0.4 - this.landDip, p.pos.z);
+      const pivot = _tpsPivot.set(p.pos.x, p.pos.y + eyeHeight + bob * 0.4 - this.landDip, p.pos.z);
       let rightOff = THREE.MathUtils.lerp(0.46, 0.38, this.tpsAdsAlpha);
       const upOff = THREE.MathUtils.lerp(0.18, 0.10, this.tpsAdsAlpha);
       const desiredBack = THREE.MathUtils.lerp(2.15, 1.32, this.tpsAdsAlpha);
@@ -2215,11 +2278,11 @@ export class GameEngine {
         rightOff = Math.max(0.05, shoulderWall.distance - 0.18);
       }
 
-      const shoulderPivot = pivot
-        .clone()
+      const shoulderPivot = _tpsShoulderPivot
+        .copy(pivot)
         .addScaledVector(camRight, rightOff)
         .addScaledVector(camUp, upOff);
-      const backDir = camFwd.clone().negate();
+      const backDir = _tpsBackDir.copy(camFwd).negate();
       const backWall = this.arena.raycast(shoulderPivot, backDir, desiredBack + 0.22);
       const targetDist = backWall ? Math.max(0.35, backWall.distance - 0.18) : desiredBack;
       const distLerp = targetDist < this.tpsCamDist ? Math.min(1, dt * 24) : Math.min(1, dt * 10);
@@ -2351,19 +2414,23 @@ export class GameEngine {
 
       b.updateAnimation(dt);
 
-      // Update floating bot nameplate visibility (only when within 24m & in line-of-sight)
+      // Update floating bot nameplate visibility (throttled to ~10Hz per bot)
       if (b.nameSprite && this.player) {
-        const d = b.pos.distanceTo(this.player.pos);
-        if (d < 24) {
-          const camEye = this.camera.position;
-          const bHead = new THREE.Vector3(b.pos.x, b.pos.y + 1.85 - b.getStanceDrop(), b.pos.z);
-          const dir = bHead.sub(camEye);
-          const len = dir.length();
-          dir.divideScalar(Math.max(0.01, len));
-          const wall = this.arena.raycast(camEye, dir, len);
-          b.nameSprite.visible = !wall || wall.distance >= len - 0.25;
-        } else {
-          b.nameSprite.visible = false;
+        b._nameplateLosTimer -= dt;
+        if (b._nameplateLosTimer <= 0) {
+          b._nameplateLosTimer = 0.10;
+          const d2 = b.pos.distanceToSquared(this.player.pos);
+          if (d2 < 576) {
+            const camEye = this.camera.position;
+            _losHead.set(b.pos.x, b.pos.y + 1.85 - b.getStanceDrop(), b.pos.z);
+            _losDir.subVectors(_losHead, camEye);
+            const len = _losDir.length();
+            _losDir.divideScalar(Math.max(0.01, len));
+            const wall = this.arena.raycast(camEye, _losDir, len);
+            b.nameSprite.visible = !wall || wall.distance >= len - 0.25;
+          } else {
+            b.nameSprite.visible = false;
+          }
         }
       }
     }
@@ -2423,17 +2490,21 @@ export class GameEngine {
       c.updateRemoteInterpolation(dt);
 
       if (c.nameSprite && this.player) {
-        const d = c.pos.distanceTo(this.player.pos);
-        if (d < 24) {
-          const camEye = this.camera.position;
-          const headPt = new THREE.Vector3(c.pos.x, c.pos.y + 1.85 - c.getStanceDrop(), c.pos.z);
-          const dir = headPt.sub(camEye);
-          const len = dir.length();
-          dir.divideScalar(Math.max(0.01, len));
-          const wall = this.arena.raycast(camEye, dir, len);
-          c.nameSprite.visible = !wall || wall.distance >= len - 0.25;
-        } else {
-          c.nameSprite.visible = false;
+        c._nameplateLosTimer -= dt;
+        if (c._nameplateLosTimer <= 0) {
+          c._nameplateLosTimer = 0.10;
+          const d2 = c.pos.distanceToSquared(this.player.pos);
+          if (d2 < 576) {
+            const camEye = this.camera.position;
+            _losHead.set(c.pos.x, c.pos.y + 1.85 - c.getStanceDrop(), c.pos.z);
+            _losDir.subVectors(_losHead, camEye);
+            const len = _losDir.length();
+            _losDir.divideScalar(Math.max(0.01, len));
+            const wall = this.arena.raycast(camEye, _losDir, len);
+            c.nameSprite.visible = !wall || wall.distance >= len - 0.25;
+          } else {
+            c.nameSprite.visible = false;
+          }
         }
       }
     }
@@ -2972,6 +3043,7 @@ export class GameEngine {
 
   _loop = () => {
     requestAnimationFrame(this._loop);
+    this._frameId = (this._frameId + 1) | 0;
     const dt = Math.min(this.clock.getDelta(), 0.05);
 
     if (this.state === "menu") {
@@ -2982,10 +3054,10 @@ export class GameEngine {
       const isArsenal = this.menuStage === "arsenal";
       const swayX = Math.sin(this.menuTime * 0.42) * (isArsenal ? 0.08 : 0.14);
       const targetPos = isArsenal
-        ? new THREE.Vector3(-0.42 + swayX, 4.15, 3.65)
+        ? _menuTargetPos.set(-0.42 + swayX, 4.15, 3.65)
         : this.menuStage === "home"
-          ? new THREE.Vector3(-0.75 + swayX, 3.96, 4.95)
-          : new THREE.Vector3(-0.82 + swayX, 3.98, 4.65);
+          ? _menuTargetPos.set(-0.75 + swayX, 3.96, 4.95)
+          : _menuTargetPos.set(-0.82 + swayX, 3.98, 4.65);
       const lookX = this.isTouchMode
         ? isArsenal
           ? -0.58
@@ -2996,8 +3068,8 @@ export class GameEngine {
           ? -0.30
           : -0.62;
       const targetLook = isArsenal
-        ? new THREE.Vector3(lookX, 4.00, 1.45)
-        : new THREE.Vector3(lookX, 3.82, 1.45);
+        ? _menuTargetLook.set(lookX, 4.00, 1.45)
+        : _menuTargetLook.set(lookX, 3.82, 1.45);
       const targetFov = isArsenal ? 48 : 54;
 
       this.menuCamPos.lerp(targetPos, Math.min(1, dt * 5));

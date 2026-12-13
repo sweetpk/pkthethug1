@@ -1,9 +1,9 @@
 import * as THREE from "three";
 import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
-import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import {
   getToonGradientMap,
-  addSkinnedInkOutline,
+  buildSmoothOutlineGeometry,
+  getSkinnedOutlineMaterial,
 } from "../graphics/CelShaderHelper.js";
 
 export const BOT_PALETTES = [
@@ -147,6 +147,7 @@ export class CharacterFactory {
   constructor() {
     this.template = null;
     this.goreGeos = {};
+    this.paletteCache = new Map();
   }
 
   _getGoreGeos(zoneName, radius) {
@@ -163,11 +164,8 @@ export class CharacterFactory {
 
   disposeCharacter(charInst) {
     if (!charInst) return;
-    if (charInst.meshMaterials) {
-      for (const mat of Object.values(charInst.meshMaterials)) {
-        mat?.dispose?.();
-      }
-    }
+    // Only dispose per-instance Skeleton GPU DataTexture; materials & geometries are shared
+    charInst.skeleton?.dispose?.();
   }
 
   async load() {
@@ -211,12 +209,245 @@ export class CharacterFactory {
     // Pre-extract limb geometries across all 6 SkinnedMeshes for dismemberment
     const limbSubGeoms = this._extractLimbGeometries(skinnedMeshes, primaryBones);
 
+    // Strip duplicate leaf bones so only 1 clean 41-bone Mixamo hierarchy remains
+    const removeDups = (node) => {
+      for (let i = node.children.length - 1; i >= 0; i--) {
+        const ch = node.children[i];
+        if (ch.isBone && ch.name === node.name) {
+          node.remove(ch);
+        } else if (ch.isBone) {
+          removeDups(ch);
+        }
+      }
+    };
+    const canonicalBones = [];
+    const boneNameToIdx = new Map();
+    const invByName = new Map();
+    for (const sm of skinnedMeshes) {
+      sm.skeleton.bones.forEach((b, idx) => {
+        if (!invByName.has(b.name)) {
+          invByName.set(b.name, sm.skeleton.boneInverses[idx].clone());
+        }
+      });
+    }
+
+    const boneTemplateRoot = new THREE.Group();
+    boneTemplateRoot.name = "OperativeSkeletonRoot";
+    boneTemplateRoot.position.copy(fbxRoot.position);
+    boneTemplateRoot.rotation.copy(fbxRoot.rotation);
+    boneTemplateRoot.scale.copy(fbxRoot.scale);
+
+    const rootBone = fbxRoot.children.find((c) => c.isBone);
+    if (rootBone) {
+      fbxRoot.remove(rootBone);
+      removeDups(rootBone);
+      boneTemplateRoot.add(rootBone);
+    }
+    boneTemplateRoot.updateMatrixWorld(true);
+    boneTemplateRoot.traverse((obj) => {
+      if (obj.isBone && !boneNameToIdx.has(obj.name)) {
+        boneNameToIdx.set(obj.name, canonicalBones.length);
+        canonicalBones.push(obj);
+      }
+    });
+    const canonicalBoneInverses = canonicalBones.map((b) => {
+      const inv = invByName.get(b.name);
+      return inv ? inv.clone() : b.matrixWorld.clone().invert();
+    });
+
+    // Expand & remap each non-empty SkinnedMesh to the unified 41-bone index table
+    const expandSkinned = (sm) => {
+      const src = sm.geometry;
+      const pos = src.attributes.position;
+      const norm = src.attributes.normal;
+      const si = src.attributes.skinIndex;
+      const sw = src.attributes.skinWeight;
+      const idx = src.index;
+      const count = idx ? idx.count : pos.count;
+      const remap = sm.skeleton.bones.map((b) => boneNameToIdx.get(b.name) ?? 0);
+
+      const pArr = new Float32Array(count * 3);
+      const nArr = new Float32Array(count * 3);
+      const siArr = new Uint16Array(count * 4);
+      const swArr = new Float32Array(count * 4);
+
+      for (let i = 0; i < count; i++) {
+        const vi = idx ? idx.getX(i) : i;
+        pArr[i * 3] = pos.getX(vi);
+        pArr[i * 3 + 1] = pos.getY(vi);
+        pArr[i * 3 + 2] = pos.getZ(vi);
+        if (norm) {
+          nArr[i * 3] = norm.getX(vi);
+          nArr[i * 3 + 1] = norm.getY(vi);
+          nArr[i * 3 + 2] = norm.getZ(vi);
+        }
+        siArr[i * 4] = remap[si.getX(vi)] ?? 0;
+        siArr[i * 4 + 1] = remap[si.getY(vi)] ?? 0;
+        siArr[i * 4 + 2] = remap[si.getZ(vi)] ?? 0;
+        siArr[i * 4 + 3] = remap[si.getW(vi)] ?? 0;
+        swArr[i * 4] = sw.getX(vi);
+        swArr[i * 4 + 1] = sw.getY(vi);
+        swArr[i * 4 + 2] = sw.getZ(vi);
+        swArr[i * 4 + 3] = sw.getW(vi);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(pArr, 3));
+      g.setAttribute("normal", new THREE.BufferAttribute(nArr, 3));
+      g.setAttribute("skinIndex", new THREE.BufferAttribute(siArr, 4));
+      g.setAttribute("skinWeight", new THREE.BufferAttribute(swArr, 4));
+      return g;
+    };
+
+    const concatSkinned = (parts) => {
+      let total = 0;
+      for (const p of parts) total += p.attributes.position.count;
+      const pArr = new Float32Array(total * 3);
+      const nArr = new Float32Array(total * 3);
+      const siArr = new Uint16Array(total * 4);
+      const swArr = new Float32Array(total * 4);
+      let vOff = 0;
+      for (const p of parts) {
+        const c = p.attributes.position.count;
+        pArr.set(p.attributes.position.array, vOff * 3);
+        nArr.set(p.attributes.normal.array, vOff * 3);
+        siArr.set(p.attributes.skinIndex.array, vOff * 4);
+        swArr.set(p.attributes.skinWeight.array, vOff * 4);
+        vOff += c;
+      }
+      const out = new THREE.BufferGeometry();
+      out.setAttribute("position", new THREE.BufferAttribute(pArr, 3));
+      out.setAttribute("normal", new THREE.BufferAttribute(nArr, 3));
+      out.setAttribute("skinIndex", new THREE.BufferAttribute(siArr, 4));
+      out.setAttribute("skinWeight", new THREE.BufferAttribute(swArr, 4));
+      out.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 2.2);
+      return out;
+    };
+
+    const bodyParts = [];
+    const outlineParts = [];
+    let visorGeo = null;
+    for (const sm of skinnedMeshes) {
+      const remapped = expandSkinned(sm);
+      const smoothed = buildSmoothOutlineGeometry(remapped);
+      outlineParts.push(smoothed);
+      if (sm.name === "Op_Visor") {
+        visorGeo = remapped;
+        visorGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 2.2);
+      } else {
+        bodyParts.push({ name: sm.name, geo: remapped, count: remapped.attributes.position.count });
+      }
+    }
+
+    const unifiedBodyBaseGeo = concatSkinned(bodyParts.map((b) => b.geo));
+    const unifiedOutlineGeo = concatSkinned(outlineParts);
+    const bodyColorSpans = [];
+    let spanOff = 0;
+    for (const b of bodyParts) {
+      bodyColorSpans.push({ name: b.name, start: spanOff, count: b.count });
+      spanOff += b.count;
+    }
+
+    // Release temporary pre-merge geometries
+    for (const b of bodyParts) b.geo.dispose();
+    for (const o of outlineParts) o.dispose();
+    fbxRoot.traverse((o) => {
+      if (o.isMesh || o.isSkinnedMesh) {
+        o.geometry?.dispose?.();
+        if (Array.isArray(o.material)) o.material.forEach((m) => m?.dispose?.());
+        else o.material?.dispose?.();
+      }
+    });
+
     return {
-      fbxRoot,
+      boneTemplateRoot,
+      canonicalBoneInverses,
+      canonicalBoneNames: canonicalBones.map((b) => b.name),
+      unifiedBodyBaseGeo,
+      bodyColorSpans,
+      visorGeo,
+      unifiedOutlineGeo,
+      identityMat: new THREE.Matrix4().identity(),
       faceFlipY,
       scaleFactor,
       limbSubGeoms,
     };
+  }
+
+  _getPaletteResources(palette = null) {
+    const armorHex = palette?.armor ?? OPERATIVE_BASE_COLORS.Op_Armor_Primary.color;
+    const visorHex = palette?.visor ?? OPERATIVE_BASE_COLORS.Op_Visor.color;
+    const key = `${armorHex}_${visorHex}`;
+    const cached = this.paletteCache.get(key);
+    if (cached) return cached;
+
+    const tpl = this.template;
+    const gradMap = getToonGradientMap();
+
+    // Clone unified base geometry and bake palette vertex colors
+    const bodyGeo = new THREE.BufferGeometry();
+    bodyGeo.setAttribute("position", tpl.unifiedBodyBaseGeo.attributes.position);
+    bodyGeo.setAttribute("normal", tpl.unifiedBodyBaseGeo.attributes.normal);
+    bodyGeo.setAttribute("skinIndex", tpl.unifiedBodyBaseGeo.attributes.skinIndex);
+    bodyGeo.setAttribute("skinWeight", tpl.unifiedBodyBaseGeo.attributes.skinWeight);
+    const vertCount = tpl.unifiedBodyBaseGeo.attributes.position.count;
+    const colArr = new Float32Array(vertCount * 3);
+    const tmpCol = new THREE.Color();
+
+    for (const span of tpl.bodyColorSpans) {
+      const baseCfg = OPERATIVE_BASE_COLORS[span.name] || { color: 0x888888 };
+      const hex = span.name === "Op_Armor_Primary" ? armorHex : baseCfg.color;
+      tmpCol.setHex(hex);
+      const end = span.start + span.count;
+      for (let v = span.start; v < end; v++) {
+        colArr[v * 3] = tmpCol.r;
+        colArr[v * 3 + 1] = tmpCol.g;
+        colArr[v * 3 + 2] = tmpCol.b;
+      }
+    }
+    bodyGeo.setAttribute("color", new THREE.BufferAttribute(colArr, 3));
+    bodyGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 2.2);
+
+    const bodyMat = new THREE.MeshToonMaterial({
+      name: "Op_UnifiedBody",
+      color: 0xffffff,
+      vertexColors: true,
+      gradientMap: gradMap,
+    });
+
+    const visorMat = new THREE.MeshToonMaterial({
+      name: "Op_Visor",
+      color: visorHex,
+      emissive: visorHex,
+      emissiveIntensity: OPERATIVE_BASE_COLORS.Op_Visor.emissiveIntensity ?? 1.35,
+      gradientMap: gradMap,
+    });
+
+    // Cached per-part materials for severed limbs (shared, never disposed per spawn)
+    const meshMaterials = {};
+    for (const [partName, cfg] of Object.entries(OPERATIVE_BASE_COLORS)) {
+      if (partName === "Op_Visor") {
+        meshMaterials[partName] = visorMat;
+      } else {
+        const cHex = partName === "Op_Armor_Primary" ? armorHex : cfg.color;
+        meshMaterials[partName] = new THREE.MeshToonMaterial({
+          name: partName,
+          color: cHex,
+          emissive: cfg.emissive,
+          emissiveIntensity: cfg.emissiveIntensity ?? 0,
+          gradientMap: gradMap,
+        });
+      }
+    }
+
+    const res = {
+      bodyGeo,
+      bodyMat,
+      visorMat,
+      outlineMat: getSkinnedOutlineMaterial(0.0055),
+      meshMaterials,
+    };
+    this.paletteCache.set(key, res);
+    return res;
   }
 
   /**
@@ -320,11 +551,13 @@ export class CharacterFactory {
   }
 
   /**
-   * Creates an independent rigged operative instance with optional bot theme palette.
+   * Creates an independent rigged operative instance with unified 41-bone skeleton
+   * and 3 draw calls (unified body + visor + merged unlit outline).
    */
   createCharacter(_gender, palette = null) {
     const tpl = this.template;
-    const clone = SkeletonUtils.clone(tpl.fbxRoot);
+    const pal = this._getPaletteResources(palette);
+    const clone = tpl.boneTemplateRoot.clone(true);
 
     const wrapper = new THREE.Group();
     const modelWrap = new THREE.Group();
@@ -332,68 +565,49 @@ export class CharacterFactory {
     modelWrap.add(clone);
     wrapper.add(modelWrap);
 
-    const skinnedMeshes = [];
-    const meshMaterials = {};
-    const bones = {}; // canonical primary bone per name
-    const bonesAll = {}; // array of all bones sharing a Mixamo name across the 6 skeletons
-    const restPose = {}; // rest pose of canonical primary bone
-
+    const bones = {};
+    const bonesAll = {};
+    const restPose = {};
     clone.traverse((obj) => {
-      if (obj.isSkinnedMesh) {
-        if (obj.geometry.attributes.position.count === 0) {
-          obj.visible = false;
-          return;
-        }
-        obj.castShadow = true;
-        obj.receiveShadow = true;
-        obj.frustumCulled = false;
-
-        const baseCfg = OPERATIVE_BASE_COLORS[obj.name] || { color: 0x888888, emissive: 0x000000 };
-        let colHex = baseCfg.color;
-        let emHex = baseCfg.emissive;
-        let emInt = baseCfg.emissiveIntensity ?? 0;
-
-        if (palette) {
-          if (obj.name === "Op_Armor_Primary" && palette.armor !== undefined) colHex = palette.armor;
-          else if (obj.name === "Op_Visor" && palette.visor !== undefined) {
-            colHex = palette.visor;
-            emHex = palette.visor;
-          }
-        }
-
-        const mat = new THREE.MeshToonMaterial({
-          name: obj.name,
-          color: colHex,
-          emissive: emHex,
-          emissiveIntensity: emInt,
-          gradientMap: getToonGradientMap(),
-        });
-        obj.material = mat;
-        obj.userData.baseEmissive = new THREE.Color(emHex);
-        obj.userData.baseEmissiveIntensity = emInt;
-        meshMaterials[obj.name] = mat;
-        skinnedMeshes.push(obj);
-      }
-
-      if (obj.isBone) {
-        if (!bones[obj.name]) {
-          bones[obj.name] = obj;
-          restPose[obj.name] = {
-            pos: obj.position.clone(),
-            quat: obj.quaternion.clone(),
-            scale: obj.scale.clone(),
-          };
-        }
-        if (!bonesAll[obj.name]) bonesAll[obj.name] = [];
-        bonesAll[obj.name].push(obj);
+      if (obj.isBone && !bones[obj.name]) {
+        bones[obj.name] = obj;
+        bonesAll[obj.name] = [obj];
+        restPose[obj.name] = {
+          pos: obj.position.clone(),
+          quat: obj.quaternion.clone(),
+          scale: obj.scale.clone(),
+        };
       }
     });
 
-    // Add seamless BackSide cel-shaded black ink outlines on every operative mesh!
-    for (const sm of skinnedMeshes) {
-      addSkinnedInkOutline(sm, 0.0055);
-    }
+    const skeletonBones = tpl.canonicalBoneNames.map((n) => bones[n]);
+    const skeleton = new THREE.Skeleton(skeletonBones, tpl.canonicalBoneInverses);
 
+    const bodyMesh = new THREE.SkinnedMesh(pal.bodyGeo, pal.bodyMat);
+    bodyMesh.name = "Op_UnifiedBody";
+    bodyMesh.castShadow = true;
+    bodyMesh.receiveShadow = true;
+    bodyMesh.frustumCulled = true;
+    clone.add(bodyMesh);
+    bodyMesh.bind(skeleton, tpl.identityMat);
+
+    const visorMesh = new THREE.SkinnedMesh(tpl.visorGeo, pal.visorMat);
+    visorMesh.name = "Op_Visor";
+    visorMesh.castShadow = true;
+    visorMesh.receiveShadow = true;
+    visorMesh.frustumCulled = true;
+    clone.add(visorMesh);
+    visorMesh.bind(skeleton, tpl.identityMat);
+
+    const outlineMesh = new THREE.SkinnedMesh(tpl.unifiedOutlineGeo, pal.outlineMat);
+    outlineMesh.name = "Op_Outline";
+    outlineMesh.castShadow = false;
+    outlineMesh.receiveShadow = false;
+    outlineMesh.frustumCulled = true;
+    clone.add(outlineMesh);
+    outlineMesh.bind(skeleton, tpl.identityMat);
+
+    const skinnedMeshes = [bodyMesh, visorMesh];
     wrapper.updateMatrixWorld(true);
 
     // Weapon mount points attached to canonical right & left hands
@@ -411,12 +625,14 @@ export class CharacterFactory {
       bones["mixamorigLeftHand"].getWorldScale(leftHandWorldScale);
     }
 
-    const charInst = {
+    return {
       root: wrapper,
       modelWrap,
       fbxRoot: clone,
+      skeleton,
       skinnedMeshes,
-      meshMaterials,
+      outlineMesh,
+      meshMaterials: pal.meshMaterials,
       bones,
       bonesAll,
       restPose,
@@ -428,8 +644,6 @@ export class CharacterFactory {
       severedZones: new Set(),
       stumpNodes: [],
     };
-
-    return charInst;
   }
 
   /**

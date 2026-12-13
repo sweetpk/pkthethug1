@@ -1,6 +1,16 @@
 import * as THREE from "three";
 import { WEAPON_STATS } from "../weapons/WeaponSystem.js";
 
+const _eyeA = new THREE.Vector3();
+const _eyeB = new THREE.Vector3();
+const _losDir = new THREE.Vector3();
+const _moveDir = new THREE.Vector3();
+const _toEnemy = new THREE.Vector3();
+const _fwd = new THREE.Vector3();
+const _right = new THREE.Vector3();
+const _targetAim = new THREE.Vector3();
+const _eyePos = new THREE.Vector3();
+
 const DIFF_CONFIG = {
   normal: {
     reactionTime: 0.72,
@@ -149,17 +159,17 @@ export class BotController {
   }
 
   _checkLosTo(target) {
-    const eyeA = this.bot.getEyePos();
-    const eyeB = new THREE.Vector3(
+    const eyeA = this.bot.getEyePos(_eyeA);
+    _eyeB.set(
       target.pos.x,
       target.pos.y + 1.35 - (target.crouchAlpha || 0) * 0.45 - target.getStanceDrop(),
       target.pos.z
     );
-    const dir = eyeB.clone().sub(eyeA);
-    const dist = dir.length();
+    _losDir.subVectors(_eyeB, eyeA);
+    const dist = _losDir.length();
     if (dist < 0.1) return true;
-    dir.divideScalar(dist);
-    const wallHit = this.arena.raycast(eyeA, dir, dist);
+    _losDir.divideScalar(dist);
+    const wallHit = this.arena.raycast(eyeA, _losDir, dist);
     return !wallHit || wallHit.distance >= dist - 0.15;
   }
 
@@ -211,14 +221,14 @@ export class BotController {
     }
 
     // Determine desired horizontal move direction
-    const moveDir = new THREE.Vector3();
+    const moveDir = _moveDir.set(0, 0, 0);
     let desiredSpeed = 5.4;
 
     if (this.hasLos && this.enemy) {
-      const toEnemy = this.enemy.pos.clone().sub(b.pos);
-      const dist = Math.hypot(toEnemy.x, toEnemy.z);
-      const fwd = new THREE.Vector3(toEnemy.x, 0, toEnemy.z).normalize();
-      const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+      _toEnemy.subVectors(this.enemy.pos, b.pos);
+      const dist = Math.hypot(_toEnemy.x, _toEnemy.z);
+      _fwd.set(_toEnemy.x, 0, _toEnemy.z).normalize();
+      _right.set(-_fwd.z, 0, _fwd.x);
 
       // Strafe timer
       this.strafeTimer -= dt;
@@ -228,13 +238,13 @@ export class BotController {
       }
 
       if (b.activeWeapon === "knife" || dist > 11) {
-        moveDir.copy(fwd).addScaledVector(right, this.strafeDir * 0.35).normalize();
+        moveDir.copy(_fwd).addScaledVector(_right, this.strafeDir * 0.35).normalize();
         desiredSpeed = 6.2;
       } else if (dist < 4.5 && b.activeWeapon !== "knife") {
-        moveDir.copy(fwd).multiplyScalar(-0.4).addScaledVector(right, this.strafeDir).normalize();
+        moveDir.copy(_fwd).multiplyScalar(-0.4).addScaledVector(_right, this.strafeDir).normalize();
         desiredSpeed = 4.6;
       } else {
-        moveDir.copy(right).multiplyScalar(this.strafeDir);
+        moveDir.copy(_right).multiplyScalar(this.strafeDir);
         desiredSpeed = 4.4;
       }
 
@@ -281,13 +291,13 @@ export class BotController {
     let targetPitch = 0;
 
     if (this.hasLos && this.enemy) {
-      const eye = b.getEyePos();
-      const targetAim = new THREE.Vector3(
+      const eye = b.getEyePos(_eyePos);
+      _targetAim.set(
         this.enemy.pos.x,
         this.enemy.pos.y + 1.28 - (this.enemy.crouchAlpha || 0) * 0.45 - this.enemy.getStanceDrop(),
         this.enemy.pos.z
       );
-      const delta = targetAim.sub(eye);
+      const delta = _targetAim.sub(eye);
       const dist = delta.length();
       targetYaw = Math.atan2(-delta.x, -delta.z);
       targetPitch = Math.atan2(delta.y, Math.hypot(delta.x, delta.z));

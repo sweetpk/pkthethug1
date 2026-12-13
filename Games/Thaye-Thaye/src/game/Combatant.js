@@ -2,6 +2,23 @@ import * as THREE from "three";
 import { WEAPON_STATS } from "../weapons/WeaponSystem.js";
 import { ProceduralAnimator } from "../characters/ProceduralAnimator.js";
 
+const _oc = new THREE.Vector3();
+const _bpCenter = new THREE.Vector3();
+
+const HIT_SPHERE_SPECS = [
+  ["mixamorigHead", "head", 0.17, 0.11],
+  ["mixamorigSpine2", "chest", 0.24, 0],
+  ["mixamorigSpine", "chest", 0.22, 0],
+  ["mixamorigLeftForeArm", "leftArm", 0.15, 0],
+  ["mixamorigLeftArm", "leftArm", 0.15, 0],
+  ["mixamorigRightForeArm", "rightArm", 0.15, 0],
+  ["mixamorigRightArm", "rightArm", 0.15, 0],
+  ["mixamorigLeftUpLeg", "leftLeg", 0.17, -0.05],
+  ["mixamorigLeftLeg", "leftLeg", 0.15, -0.05],
+  ["mixamorigRightUpLeg", "rightLeg", 0.17, -0.05],
+  ["mixamorigRightLeg", "rightLeg", 0.15, -0.05],
+];
+
 export class Combatant {
   constructor({ id, name, isPlayer, isRemote = false, isHuman = isPlayer, spawnArmor = null, gender, palette, charFactory, weaponSystem, scene }) {
     this.id = id;
@@ -68,6 +85,23 @@ export class Combatant {
     this.nameCtx = null;
     this.nameTex = null;
     this.nameSprite = null;
+    this._nameplateLosTimer = Math.random() * 0.10;
+
+    // Pre-allocated per-frame hitbox cache
+    this._hitSphereSlots = HIT_SPHERE_SPECS.map(([boneName, zone, radius, yOffset]) => ({
+      boneName,
+      zone,
+      radius,
+      yOffset,
+      center: new THREE.Vector3(),
+    }));
+    this._fallbackSpheres = [
+      { zone: "head", center: new THREE.Vector3(), radius: 0.21 },
+      { zone: "chest", center: new THREE.Vector3(), radius: 0.30 },
+      { zone: "chest", center: new THREE.Vector3(), radius: 0.28 },
+    ];
+    this._hitSpheresActive = [];
+    this._hitSpheresDirty = true;
 
     if (!this.isPlayer) {
       this._initNameplate();
@@ -179,6 +213,7 @@ export class Combatant {
     if (this.animator) {
       this.updateAnimation(0.016);
     }
+    this._hitSpheresDirty = true;
   }
 
   switchWeapon(weaponId) {
@@ -222,6 +257,7 @@ export class Combatant {
     if (!this.charInst) return;
     this.charInst.root.position.copy(this.pos);
     this.charInst.root.rotation.y = this.yaw;
+    this._hitSpheresDirty = true;
   }
 
   updateTimers(dt) {
@@ -345,59 +381,69 @@ export class Combatant {
   }
 
   /**
-   * Returns anatomical hit spheres in world space for precise headshot & dismemberment detection.
+   * Returns anatomical hit spheres in world space (cached per frame after pose updates).
    */
   getHitSpheres() {
     if (!this.alive) return [];
+    if (!this._hitSpheresDirty) return this._hitSpheresActive;
+
+    const out = this._hitSpheresActive;
+    out.length = 0;
+
     if (!this.charInst) {
       const c = this.crouchAlpha || 0;
-      return [
-        { zone: "head", center: new THREE.Vector3(this.pos.x, this.pos.y + 1.56 - c * 0.56, this.pos.z), radius: 0.21 },
-        { zone: "chest", center: new THREE.Vector3(this.pos.x, this.pos.y + 1.15 - c * 0.42, this.pos.z), radius: 0.30 },
-        { zone: "chest", center: new THREE.Vector3(this.pos.x, this.pos.y + 0.72 - c * 0.25, this.pos.z), radius: 0.28 },
-      ];
+      const fb = this._fallbackSpheres;
+      fb[0].center.set(this.pos.x, this.pos.y + 1.56 - c * 0.56, this.pos.z);
+      fb[1].center.set(this.pos.x, this.pos.y + 1.15 - c * 0.42, this.pos.z);
+      fb[2].center.set(this.pos.x, this.pos.y + 0.72 - c * 0.25, this.pos.z);
+      out.push(fb[0], fb[1], fb[2]);
+      this._hitSpheresDirty = false;
+      return out;
     }
 
     this.charInst.root.updateMatrixWorld(true);
     const sev = this.charInst.severedZones;
-    const spheres = [];
-    const sample = (boneName, zone, radius, yOffset = 0) => {
-      if (sev.has(zone)) return;
-      const b = this.charInst.bones[boneName];
-      if (!b) return;
-      const p = new THREE.Vector3();
-      b.getWorldPosition(p);
-      p.y += yOffset;
-      spheres.push({ zone, center: p, radius });
-    };
+    const bones = this.charInst.bones;
+    const slots = this._hitSphereSlots;
+    for (let i = 0; i < slots.length; i++) {
+      const s = slots[i];
+      if (sev.has(s.zone)) continue;
+      const b = bones[s.boneName];
+      if (!b) continue;
+      b.getWorldPosition(s.center);
+      s.center.y += s.yOffset;
+      out.push(s);
+    }
 
-    sample("mixamorigHead", "head", 0.17, 0.11);
-    sample("mixamorigSpine2", "chest", 0.24, 0);
-    sample("mixamorigSpine", "chest", 0.22, 0);
-    sample("mixamorigLeftForeArm", "leftArm", 0.15, 0);
-    sample("mixamorigLeftArm", "leftArm", 0.15, 0);
-    sample("mixamorigRightForeArm", "rightArm", 0.15, 0);
-    sample("mixamorigRightArm", "rightArm", 0.15, 0);
-    sample("mixamorigLeftUpLeg", "leftLeg", 0.17, -0.05);
-    sample("mixamorigLeftLeg", "leftLeg", 0.15, -0.05);
-    sample("mixamorigRightUpLeg", "rightLeg", 0.17, -0.05);
-    sample("mixamorigRightLeg", "rightLeg", 0.15, -0.05);
-    return spheres;
+    this._hitSpheresDirty = false;
+    return out;
   }
 
   /**
    * Ray vs combatant anatomical hitboxes. Returns closest hit { distance, point, zone }.
    */
   raycastHit(origin, dir, maxDist) {
+    if (!this.alive) return null;
+
+    // Fast broad-phase bounding sphere reject before bone sampling
+    _bpCenter.set(this.pos.x, this.pos.y + 0.9, this.pos.z);
+    _oc.subVectors(origin, _bpCenter);
+    const bpB = _oc.dot(dir);
+    const bpC = _oc.dot(_oc) - 1.69; // 1.30^2
+    const bpDisc = bpB * bpB - bpC;
+    if (bpDisc < 0) return null;
+    const bpSqrt = Math.sqrt(bpDisc);
+    if (-bpB + bpSqrt < 0.05 || -bpB - bpSqrt > maxDist) return null;
+
     const spheres = this.getHitSpheres();
     let bestT = maxDist;
     let bestZone = null;
 
-    const oc = new THREE.Vector3();
-    for (const s of spheres) {
-      oc.subVectors(origin, s.center);
-      const b = oc.dot(dir);
-      const c = oc.dot(oc) - s.radius * s.radius;
+    for (let i = 0; i < spheres.length; i++) {
+      const s = spheres[i];
+      _oc.subVectors(origin, s.center);
+      const b = _oc.dot(dir);
+      const c = _oc.dot(_oc) - s.radius * s.radius;
       const disc = b * b - c;
       if (disc < 0) continue;
       const t = -b - Math.sqrt(disc);
