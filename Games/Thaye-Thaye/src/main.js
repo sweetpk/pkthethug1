@@ -589,7 +589,7 @@ async function bootGame(touchMode = false) {
 
   document.getElementById("btn-mp-back")?.addEventListener("click", () => {
     autoJoinCancelled = true;
-    if (net.role !== "none" || net.peer) {
+    if (net.role !== "none" || net.peer || net.relay) {
       net.disconnect();
       showMpHubView();
     } else {
