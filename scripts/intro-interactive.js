@@ -103,4 +103,50 @@
       cyaStub.classList.add('is-popped');
     });
   }
+
+  // 5. Minimal Reach Me email copy button
+  const copyEmailBtn = document.getElementById('copy-email-btn');
+  if (copyEmailBtn) {
+    let copyResetTimer = null;
+
+    copyEmailBtn.addEventListener('click', async () => {
+      const email = copyEmailBtn.dataset.email || 'kpratik263@gmail.com';
+      let copied = false;
+
+      if (navigator.clipboard && window.isSecureContext) {
+        try {
+          await navigator.clipboard.writeText(email);
+          copied = true;
+        } catch (_) {
+          copied = false;
+        }
+      }
+
+      if (!copied) {
+        const tempInput = document.createElement('textarea');
+        tempInput.value = email;
+        tempInput.setAttribute('readonly', '');
+        tempInput.style.position = 'fixed';
+        tempInput.style.opacity = '0';
+        document.body.appendChild(tempInput);
+        tempInput.select();
+        try {
+          copied = document.execCommand('copy');
+        } catch (_) {
+          copied = false;
+        }
+        document.body.removeChild(tempInput);
+      }
+
+      if (copied) {
+        copyEmailBtn.textContent = 'Copied!';
+        copyEmailBtn.classList.add('is-copied');
+        clearTimeout(copyResetTimer);
+        copyResetTimer = setTimeout(() => {
+          copyEmailBtn.textContent = 'Copy';
+          copyEmailBtn.classList.remove('is-copied');
+        }, 1800);
+      }
+    });
+  }
 })();
